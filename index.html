@@ -471,7 +471,7 @@ return{montar:montarExamen,
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 "use strict";
-window.AULA_VERSION="202612280945";
+window.AULA_VERSION="202612281047";
 /* Aula Auxiliar AGE C2, construida desde cero el 28/12/2026.
    Contenido reutilizado de la copia anterior; código y estado nuevos.
    Un solo almacén saneado. Temario siempre pinta la lista primero.
@@ -510,7 +510,8 @@ function sanear(x){
     return esObj(h)&&isFinite(h.tema)}).slice(-60);
   if(esObj(x.sesion)&&isFinite(x.sesion.tema)&&typeof x.sesion.fecha==="string")
     e.sesion={fecha:x.sesion.fecha,tema:x.sesion.tema,idx:Math.max(0,Math.min(5,x.sesion.idx|0)),
-      estado:["propuesta","enCurso","terminada"].indexOf(x.sesion.estado)>=0?x.sesion.estado:"propuesta"};
+      estado:["propuesta","enCurso","terminada"].indexOf(x.sesion.estado)>=0?x.sesion.estado:"propuesta",
+      motivo:typeof x.sesion.motivo==="string"?x.sesion.motivo.slice(0,120):""};
   if(Array.isArray(x.enCurso))e.enCurso=x.enCurso.filter(function(t){
     return esObj(t)&&Array.isArray(t.items)&&t.items.length&&isFinite(t.id)}).slice(-10);
   if(Array.isArray(x.tickets))e.tickets=x.tickets.filter(esObj).slice(-30);
@@ -680,35 +681,39 @@ function temasRecientes(){
   if(S.sesion)r.push(S.sesion.tema);
   return r;
 }
+/* Orden natural 1, 2, 3...: la siguiente sesión es el tema siguiente al
+   último, sin saltos. Solo se sale del orden si un tema flojo con datos
+   (menos del 70 % de aciertos) pide refuerzo, y entonces el motivo se
+   guarda y se enseña en la tarjeta. Antes se excluían los recientes y
+   además se avanzaba un índice por sesión hecha: doble avance, 1, 3, 5. */
 function proponerTema(){
+  var ultimo=(S.sesion&&S.sesion.tema)||
+    (S.historialSesiones.length?S.historialSesiones[S.historialSesiones.length-1].tema:null);
+  var natural=ultimo?ultimo%DATA.temas.length+1:DATA.temas[0].num;
   var recientes=temasRecientes();
-  var candidatos=DATA.temas.map(function(t){return t.num})
-    .filter(function(n){return recientes.indexOf(n)<0});
-  if(!candidatos.length)candidatos=DATA.temas.map(function(t){return t.num})
-    .filter(function(n){return n!==(S.sesion&&S.sesion.tema)});
-  var conDatos=candidatos.map(function(n){return{n:n,st:statsTema(n)}})
-    .filter(function(x){return x.st.total>=5});
-  if(conDatos.length){
-    conDatos.sort(function(a,b){return a.st.pct-b.st.pct||a.n-b.n});
-    return conDatos[0].n;
+  var flojos=DATA.temas.map(function(t){return{n:t.num,st:statsTema(t.num)}})
+    .filter(function(x){return x.st.total>=5&&x.st.pct<70&&recientes.indexOf(x.n)<0});
+  if(flojos.length){
+    flojos.sort(function(a,b){return a.st.pct-b.st.pct||a.n-b.n});
+    if(flojos[0].n!==natural)
+      return{tema:flojos[0].n,motivo:"Tema a mejorar: llevas el "+flojos[0].st.pct+
+        " % de aciertos en este tema."};
   }
-  var base=S.historialSesiones.length;
-  return candidatos[base%candidatos.length];
+  return{tema:natural,motivo:""};
 }
 function asegurarSesion(){
   if(!S.sesion||S.sesion.fecha!==hoy()){
     if(S.sesion&&S.sesion.fecha!==hoy()&&S.sesion.estado!=="terminada")
       S.historialSesiones.push({fecha:S.sesion.fecha,tema:S.sesion.tema,caducada:true});
-    S.sesion={fecha:hoy(),tema:proponerTema(),idx:0,estado:"propuesta"};
+    var p=proponerTema();
+    S.sesion={fecha:hoy(),tema:p.tema,idx:0,estado:"propuesta",motivo:p.motivo};
     guardar();
   }
   return S.sesion;
 }
 function sesionNueva(){
-  var anterior=S.sesion?S.sesion.tema:null;
-  var tema=proponerTema();
-  if(tema===anterior)tema=anterior%28+1;
-  S.sesion={fecha:hoy(),tema:tema,idx:0,estado:"propuesta"};
+  var p=proponerTema();
+  S.sesion={fecha:hoy(),tema:p.tema,idx:0,estado:"propuesta",motivo:p.motivo};
   guardar();render();
 }
 function terminarSesion(){
@@ -746,6 +751,7 @@ function inicioHtml(){
   }else{
     h+='<p><span class="chip">'+(s.estado==="enCurso"?"En curso":"Nueva")+" · Tema "+s.tema+
       "</span> "+esc(t.title)+"</p>";
+    if(s.motivo)h+='<p class="muted">'+esc(s.motivo)+"</p>";
     h+=BLOQUES.map(function(b,i){
       var cls=i<s.idx?"done":(i===s.idx&&s.estado==="enCurso"?"now":"");
       return '<div class="bloque '+cls+'"><div class="n">'+(i<s.idx?"✓":i+1)+"</div>"+
