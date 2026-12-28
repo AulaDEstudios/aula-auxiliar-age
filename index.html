@@ -28,6 +28,8 @@ header.top{position:sticky;top:0;z-index:30;background:#fff;border-bottom:1px so
 .brand span{color:var(--muted);font-size:13px}
 .pill{border:1px solid var(--line);background:#fff;border-radius:999px;padding:8px 14px;font-weight:600}
 .iconbtn{width:42px;height:42px;border-radius:50%;border:1px solid var(--line);background:#fff;color:var(--blue);font-size:20px;flex:none}
+.volver-bar{position:sticky;top:64px;z-index:25;margin:12px 0 0}
+.volver-bar .btn{padding:10px 18px;box-shadow:var(--shadow)}
 .banner{background:linear-gradient(135deg,#0b3b4d,#0d7377);color:#fff;border-radius:20px;padding:20px;margin:16px 0}
 .banner small{letter-spacing:.12em;font-weight:700;opacity:.85}
 .banner h1{font-size:28px;margin:4px 0}.banner p{margin:0;opacity:.92}
@@ -472,7 +474,7 @@ return{montar:montarExamen,
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 "use strict";
-window.AULA_VERSION="202612281130";
+window.AULA_VERSION="202612281132";
 /* Aula Auxiliar AGE C2, construida desde cero el 28/12/2026.
    Contenido reutilizado de la copia anterior; código y estado nuevos.
    Un solo almacén saneado. Temario siempre pinta la lista primero.
@@ -728,7 +730,35 @@ function fallosPendientes(){
 var VISTAS=[["inicio","⌂","Inicio"],["test","☑","Test"],["simulacros","◷","Simulacros"],
   ["temario","▤","Temario"],["estadisticas","▥","Estadísticas"],["ayuda","?","Ayuda"]];
 var vista="inicio", quiz=null, lectorTema=null, descansoHasta=0;
-function ir(v){vista=v;lectorTema=null;render()}
+/* Historial interno de pantallas, como la anterior: un solo botón
+   «← Volver» por pantalla que regresa a la pantalla anterior real. */
+var pila=[];
+function pantallaActual(){return{vista:vista,lectorTema:lectorTema}}
+function navegar(v,lector){
+  var actual=pantallaActual();
+  if(actual.vista!==v||actual.lectorTema!==(lector||null))pila.push(actual);
+  if(pila.length>30)pila=pila.slice(-30);
+  vista=v;lectorTema=lector||null;render();
+}
+function ir(v){
+  if(quiz){guardarEnCurso();quiz=null}
+  navegar(v,null);
+}
+function volverAtras(){
+  if(quiz&&!quiz.fin)guardarEnCurso();
+  quiz=null;
+  var anterior=pila.pop();
+  if(anterior){vista=anterior.vista;lectorTema=anterior.lectorTema}
+  else{vista="inicio";lectorTema=null}
+  render();
+}
+function volverBarHtml(id,texto){
+  return '<p class="volver-bar"><button class="btn ghost" id="'+id+
+    '" type="button">← '+texto+"</button></p>";
+}
+function bindVolver(id){
+  var b=$(id);if(b)b.onclick=volverAtras;
+}
 function renderNav(){
   $("#bottomNav").innerHTML=VISTAS.map(function(x){
     return '<button type="button" data-v="'+x[0]+'" class="'+(vista===x[0]?"on":"")+'">'+
@@ -740,13 +770,17 @@ function render(){
   renderNav();
   var app=$("#app");
   if(quiz){app.innerHTML=quizHtml();bindQuiz();return}
+  var barra=vista!=="inicio"&&!(vista==="temario"&&lectorTema)
+    ?volverBarHtml("volverBtn","Volver"):"";
   if(vista==="inicio")app.innerHTML=inicioHtml(),bindInicio();
-  else if(vista==="test")app.innerHTML=testHtml(),bindTest();
-  else if(vista==="simulacros")app.innerHTML=simulacrosHtml(),bindSimulacros();
-  else if(vista==="temario"){app.innerHTML=lectorTema?lectorHtml(lectorTema):temarioHtml();
+  else if(vista==="test")app.innerHTML=barra+testHtml(),bindTest();
+  else if(vista==="simulacros")app.innerHTML=barra+simulacrosHtml(),bindSimulacros();
+  else if(vista==="temario"){app.innerHTML=(lectorTema?"":barra)+
+      (lectorTema?lectorHtml(lectorTema):temarioHtml());
     if(lectorTema)bindLector();else bindTemario()}
-  else if(vista==="estadisticas")app.innerHTML=estadisticasHtml();
-  else if(vista==="ayuda")app.innerHTML=ayudaHtml(),bindAyuda();
+  else if(vista==="estadisticas")app.innerHTML=barra+estadisticasHtml();
+  else if(vista==="ayuda")app.innerHTML=barra+ayudaHtml(),bindAyuda();
+  bindVolver("#volverBtn");
   window.scrollTo(0,0);
 }
 function pie(){return '<footer>Aula Auxiliar AGE · Auxiliar Administrativo AGE C2<br>'+
@@ -897,7 +931,7 @@ function bindInicio(){
   bindDondeFallas();
 }
 function irAlBloque(s){
-  if(s.idx===0){vista="temario";lectorTema=s.tema;render()}
+  if(s.idx===0){navegar("temario",s.tema)}
   else if(s.idx===1){descansoHasta=Date.now()+10*60*1000;render()}
   else if(s.idx===2){empezarQuiz({titulo:"Test del Tema "+s.tema+" · sesión",
     items:shuffle(bancoTema(s.tema)).slice(0,10),modo:"inmediata",sesionBloque:true,anadirTema:s.tema})}
@@ -905,7 +939,7 @@ function irAlBloque(s){
     var f=fallosPendientes();
     if(f.length)empezarQuiz({titulo:"Repaso de fallos · sesión",
       items:shuffle(f).slice(0,15),modo:"inmediata",sesionBloque:true});
-    else{vista="temario";lectorTema=s.tema;render()}
+    else{navegar("temario",s.tema)}
   }
   else empezarQuiz({titulo:"Psicotécnicos · sesión",
     items:psicoProgresivo(null,10),modo:"inmediata",sesionBloque:true});
@@ -928,7 +962,7 @@ function dondeFallasHtml(resumen){
 }
 function bindDondeFallas(){
   Array.prototype.forEach.call(document.querySelectorAll("[data-leer]"),function(b){
-    b.onclick=function(){vista="temario";lectorTema=+b.dataset.leer;render()}});
+    b.onclick=function(){navegar("temario",+b.dataset.leer)}});
   Array.prototype.forEach.call(document.querySelectorAll("[data-test10]"),function(b){
     b.onclick=function(){var n=+b.dataset.test10;
       empezarQuiz({titulo:"Test del Tema "+n,items:shuffle(bancoTema(n)).slice(0,10),modo:"inmediata"})}});
@@ -936,6 +970,7 @@ function bindDondeFallas(){
 
 /* ---------- Motor de test / simulacro ---------- */
 function empezarQuiz(cfg){
+  pila.push(pantallaActual());
   quiz={id:uid(),titulo:cfg.titulo,items:cfg.items,modo:cfg.modo||"final",
     idx:0,respuestas:{},marcadas:{},fin:false,resultado:null,
     limite:cfg.minutos?Date.now()+cfg.minutos*60000:0,
@@ -955,7 +990,8 @@ function quizHtml(){
   var q=quiz;
   if(q.fin)return resultadoHtml();
   var it=q.items[q.idx],resp=q.respuestas[q.idx];
-  var h='<section class="card"><div class="row" style="justify-content:space-between">'+
+  var h=volverBarHtml("qSalir","Salir sin entregar")+
+    '<section class="card"><div class="row" style="justify-content:space-between">'+
     "<h2>"+esc(q.titulo)+"</h2>"+
     (q.limite?'<b id="quizTimer">'+fmtClock((q.limite-Date.now())/1000)+"</b>":"")+"</div>";
   if(q.aviso)h+='<div class="aviso-amarillo">'+esc(q.aviso)+"</div>";
@@ -988,7 +1024,7 @@ function quizHtml(){
       ?'<button class="btn" id="qNext" type="button">Siguiente</button>'
       :'<button class="btn" id="qFinish" type="button">Entregar</button>')+
     (q.anadirTema?'<button class="btn soft" id="qAnadir" type="button">Añadir 10</button>':"")+
-    '<button class="btn soft" id="qSalir" type="button">Salir sin entregar</button></div>';
+    '</div>';
   if(q.idx<q.items.length-1)
     h+='<p><button class="btn soft" id="qFinish2" type="button">Entregar ahora</button></p>';
   return h+"</section>"+pie();
@@ -1013,7 +1049,7 @@ function bindQuiz(){
     var extra=shuffle(bancoTema(q.anadirTema)).filter(function(it){return !usados[it.id]}).slice(0,10);
     q.items=q.items.concat(extra);guardarEnCurso();render();
   };
-  if(b=$("#qSalir"))b.onclick=function(){guardarEnCurso();quiz=null;render()};
+  if(b=$("#qSalir"))b.onclick=volverAtras;
 }
 function terminarQuiz(porTiempo){
   var q=quiz;if(!q||q.fin)return;
@@ -1037,13 +1073,14 @@ function terminarQuiz(porTiempo){
 }
 function resultadoHtml(){
   var q=quiz,r=q.resultado;
-  var h='<section class="card"><h2>'+esc(q.titulo)+"</h2>"+
+  var h=volverBarHtml("resVolver","Volver")+
+    '<section class="card"><h2>'+esc(q.titulo)+"</h2>"+
     (r.porTiempo?'<p class="err">Tiempo agotado.</p>':"")+
     '<p class="big">'+r.aciertos+" / "+r.total+"</p>"+
     "<p>"+r.aciertos+" aciertos · "+r.fallos+" fallos · "+r.blancos+" en blanco</p>"+
     "<p>Nota con penalización (fallo −1/3): <b>"+
     (Math.round(r.nota*100)/100).toString().replace(".",",")+"</b></p>"+
-    '<div class="row"><button class="btn" id="resVolver" type="button">Volver</button>';
+    '<div class="row">';
   if(q.sesionBloque)h+='<button class="btn ghost" id="resBloque" type="button">Completar bloque de la sesión</button>';
   h+="</div></section>";
   h+='<section class="card"><h2>Corrección</h2>'+q.items.map(function(it,i){
@@ -1060,8 +1097,8 @@ function resultadoHtml(){
 }
 function bindResultado(){
   var b;
-  if(b=$("#resVolver"))b.onclick=function(){quiz=null;vista="inicio";render()};
-  if(b=$("#resBloque"))b.onclick=function(){quiz=null;vista="inicio";avanzarBloque()};
+  if(b=$("#resVolver"))b.onclick=volverAtras;
+  if(b=$("#resBloque"))b.onclick=function(){quiz=null;pila=[];vista="inicio";lectorTema=null;avanzarBloque()};
 }
 
 /* ---------- Test ---------- */
@@ -1140,6 +1177,7 @@ function bindTest(){
     x.onclick=function(){
       var t=S.enCurso.filter(function(e){return e.id===+x.dataset.seguir})[0];
       if(!t)return;
+      pila.push(pantallaActual());
       quiz={id:t.id,titulo:t.titulo,items:t.items,modo:t.modo,idx:t.idx||0,
         respuestas:t.respuestas||{},marcadas:t.marcadas||{},fin:false,resultado:null,
         limite:0,sesionBloque:!!t.sesionBloque,anadirTema:t.anadirTema||0,
@@ -1219,9 +1257,9 @@ function temarioHtml(){
 }
 function bindTemario(){
   Array.prototype.forEach.call(document.querySelectorAll("[data-leer-tema]"),function(b){
-    b.onclick=function(){lectorTema=+b.dataset.leerTema;render()}});
+    b.onclick=function(){navegar("temario",+b.dataset.leerTema)}});
   Array.prototype.forEach.call(document.querySelectorAll("[data-plantillas]"),function(b){
-    b.onclick=function(){lectorTema=+b.dataset.plantillas;render();
+    b.onclick=function(){navegar("temario",+b.dataset.plantillas);
       var el=$("#plantillas");if(el)el.scrollIntoView()}});
   Array.prototype.forEach.call(document.querySelectorAll("[data-test-tema]"),function(b){
     b.onclick=function(){var n=+b.dataset.testTema;
@@ -1247,7 +1285,7 @@ function palabrasHtml(texto,temaId,contador,contexto){
 }
 function lectorHtml(n){
   var t=temaPorNum(n),contador={n:0};
-  var h='<p><button class="btn ghost" id="volverTemario" type="button">← Temario de Auxiliar AGE C2</button></p>';
+  var h=volverBarHtml("volverTemario","Volver");
   h+='<section class="card"><span class="chip">'+esc(t.bloque)+"</span>"+
     "<h2>"+esc(t.label)+" · "+esc(t.title)+"</h2>"+
     '<div class="hlbar" role="toolbar" aria-label="Subrayado">'+
@@ -1281,7 +1319,7 @@ function lectorHtml(n){
 }
 function bindLector(){
   var t=temaPorNum(lectorTema);
-  $("#volverTemario").onclick=function(){lectorTema=null;render()};
+  bindVolver("#volverTemario");
   $("#marcarLeido").onclick=function(){
     if(S.leidos[t.id])delete S.leidos[t.id];else S.leidos[t.id]=1;
     guardar();render();
@@ -1301,8 +1339,8 @@ function bindLector(){
   Array.prototype.forEach.call(document.querySelectorAll(".laminas img"),function(img){
     img.onclick=function(){
       $("#modalRoot").innerHTML='<div class="modal" id="imgModal"><div class="box" style="max-width:920px">'+
-        '<img src="'+img.src+'" alt="" style="width:100%">'+
-        '<p><button class="btn" id="imgCerrar" type="button">Cerrar</button></p></div></div>';
+        volverBarHtml("imgCerrar","Cerrar")+
+        '<img src="'+img.src+'" alt="" style="width:100%;margin-top:12px"></div></div>';
       $("#imgCerrar").onclick=function(){$("#modalRoot").innerHTML=""};
     }});
   /* Subrayado sin toque: solo arrastre horizontal con lápiz (o ratón).
@@ -1412,7 +1450,7 @@ function bindAyuda(){
 var fbUser=null,fbAuth=null,fbDb=null;
 function cuentaHtml(msg){
   return '<div class="modal" id="cuentaModal"><div class="box">'+
-    "<h2>Tu cuenta</h2>"+
+    volverBarHtml("cCerrar","Cerrar")+"<h2>Tu cuenta</h2>"+
     '<p class="muted">'+(fbUser?"Sesión: "+esc(fbUser.email):"Sin sesión")+
     ". El progreso se guarda en este aparato; con cuenta se sincroniza entre aparatos.</p>"+
     '<label>Nombre o apodo</label><input id="cApodo" type="text" value="'+esc(S.apodo)+'">'+
@@ -1430,7 +1468,6 @@ function cuentaHtml(msg){
     (fbUser?" y en la nube":"")+". No toca las otras webs.</p>"+
     '<label>Escribe BORRAR</label><input id="cBorrarTxt" type="text">'+
     '<button class="btn danger" id="cBorrar" type="button">Borrar mi progreso</button>'+
-    '<p><button class="btn ghost" id="cCerrar" type="button">Cerrar</button></p>'+
     "</div></div>";
 }
 function abrirCuenta(msg){
@@ -1497,7 +1534,7 @@ function abrirCuenta(msg){
     guardar();
     if(fbUser&&fbDb)fbDb.collection("usuarios").doc(fbUser.uid)
       .collection("apps").doc("aula-age").delete().catch(function(){});
-    $("#modalRoot").innerHTML="";quiz=null;vista="inicio";pintarCuentaBtn();render();
+    $("#modalRoot").innerHTML="";quiz=null;pila=[];vista="inicio";lectorTema=null;pintarCuentaBtn();render();
   };
 }
 function pintarCuentaBtn(){
