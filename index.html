@@ -482,7 +482,7 @@ return{montar:montarExamen,
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 "use strict";
-window.AULA_VERSION="202612282150";
+window.AULA_VERSION="202612282213";
 /* Aula Auxiliar AGE C2, construida desde cero el 28/12/2026.
    Contenido reutilizado de la copia anterior; código y estado nuevos.
    Un solo almacén saneado. Temario siempre pinta la lista primero.
@@ -1518,15 +1518,25 @@ function bindLector(){
     guardar();render();
   };
   $("#testEsteTema").onclick=function(){empezarQuiz(testTemaCfg(t.num))};
+  /* Color, goma y deshacer actualizan en el sitio, sin render(): render()
+     sube al principio (scrollTo(0,0)) y se perdía por dónde iba leyendo. */
+  function pintarBarraHl(){
+    Array.prototype.forEach.call(document.querySelectorAll("[data-hl]"),function(b){
+      b.classList.toggle("on",!hlGoma&&hlColor===b.dataset.hl)});
+    $("#hlGomaBtn").classList.toggle("on",hlGoma);
+  }
   Array.prototype.forEach.call(document.querySelectorAll("[data-hl]"),function(b){
-    b.onclick=function(){hlColor=b.dataset.hl;hlGoma=false;render()}});
-  $("#hlGomaBtn").onclick=function(){hlGoma=!hlGoma;render()};
+    b.onclick=function(){hlColor=b.dataset.hl;hlGoma=false;pintarBarraHl()}});
+  $("#hlGomaBtn").onclick=function(){hlGoma=!hlGoma;pintarBarraHl()};
   $("#hlUndo").onclick=function(){
     var u=hlDeshacer.pop();if(!u)return;
     S.subrayados[t.id]=S.subrayados[t.id]||{};
     u.forEach(function(par){
-      if(par[1])S.subrayados[t.id][par[0]]=par[1];else delete S.subrayados[t.id][par[0]]});
-    guardar();render();
+      if(par[1])S.subrayados[t.id][par[0]]=par[1];else delete S.subrayados[t.id][par[0]];
+      var el=document.querySelector('#reader .w[data-w="'+par[0]+'"]');
+      if(el)el.style.background=par[1]||"";
+    });
+    guardar();
   };
   Array.prototype.forEach.call(document.querySelectorAll(".laminas img"),function(img){
     img.onclick=function(){
