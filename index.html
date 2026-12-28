@@ -496,7 +496,7 @@ return{montar:montarExamen,
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 "use strict";
-window.AULA_VERSION="202612290050";
+window.AULA_VERSION="202612290055";
 /* Aula Auxiliar AGE C2, construida desde cero el 28/12/2026.
    Contenido reutilizado de la copia anterior; código y estado nuevos.
    Un solo almacén saneado. Temario siempre pinta la lista primero.
@@ -976,8 +976,9 @@ function irAlBloque(s){
 }
 /* Dónde fallas en tres bloques, como las capturas de Tafa (29/12/2026):
    solo lee S.respuestas, no cambia cómo se cuentan los resultados.
-   A mejorar / Mis mejores piden al menos 5 respuestas en el tema para
-   no sacar porcentajes de una sola pregunta; sin eso se dice en pantalla.
+   A mejorar / Mis mejores están bloqueados hasta tener 10 preguntas
+   respondidas de un tema (pedido por Tafa 29/12/2026: nivel antes de
+   generar los test); en pantalla se dice cuánto falta por tema.
    Orden de A mejorar (aprobado 29/12/2026): puntuación que combina
    precisión reciente (30 días), fallos recientes (14 días), días desde
    el último intento y volumen de preguntas respondidas. Solo cambia
@@ -1006,7 +1007,13 @@ function filaFallas(x,chip){
 }
 function dondeFallasHtml(resumen){
   var filas=DATA.temas.map(function(t){return{t:t,st:statsTema(t.num)}});
-  var conDatos=filas.filter(function(x){return x.st.total>=5});
+  var conDatos=filas.filter(function(x){return x.st.total>=10});
+  var enCurso=filas.filter(function(x){return x.st.total>0&&x.st.total<10})
+    .sort(function(a,b){return b.st.total-a.st.total||a.t.num-b.t.num}).slice(0,3);
+  var notaBloqueo=enCurso.length
+    ?'<p class="muted">🔒 Bloqueados por volumen hasta 10 preguntas por tema: '+
+      enCurso.map(function(x){return esc(x.t.label)+" lleva "+x.st.total+"/10, faltan "+(10-x.st.total)}).join(" · ")+".</p>"
+    :"";
   var mejorar=conDatos.filter(function(x){return x.st.ko>0})
     .map(function(x){x.score=puntuacionMejorar(x.t.num,x.st);return x})
     .sort(function(a,b){return b.score-a.score||b.st.errPct-a.st.errPct||b.st.ko-a.st.ko||a.t.num-b.t.num}).slice(0,3);
@@ -1018,7 +1025,7 @@ function dondeFallasHtml(resumen){
       if(a.st.ultima&&!b.st.ultima)return 1;
       return String(a.st.ultima).localeCompare(String(b.st.ultima))||a.t.num-b.t.num;
     }).slice(0,3);
-  function bloque(titulo,lista,vacio,chipFn,info){
+  function bloque(titulo,lista,vacio,chipFn,info,extra){
     return '<div class="fallas-bloque"><div class="fallas-cab"><h3>'+titulo+"</h3>"+
       (info?'<button class="info-btn" data-como-calcula type="button" aria-label="Cómo se calcula A mejorar" aria-expanded="false">ⓘ</button>':"")+
       "</div>"+
@@ -1028,25 +1035,25 @@ function dondeFallasHtml(resumen){
         "<li><b>Fallos recientes</b> (últimos 14 días).</li>"+
         "<li><b>Días desde el último intento</b>.</li>"+
         "<li><b>Volumen de preguntas respondidas</b>.</li></ul>"+
-        '<p class="muted">Solo cambia el orden de la lista; tus aciertos y fallos se cuentan igual que antes.</p></div>':"")+
+        '<p class="muted">Un tema no entra hasta tener 10 preguntas respondidas. Solo cambia el orden de la lista; tus aciertos y fallos se cuentan igual que antes.</p></div>':"")+
       (lista.length?lista.map(function(x){return filaFallas(x,chipFn(x))}).join("")
-        :'<p class="muted">'+vacio+"</p>")+"</div>";
+        :'<p class="muted">'+vacio+"</p>")+(extra||"")+"</div>";
   }
   var h='<section class="card"><h2>Dónde fallas</h2>'+
-    '<p class="muted">Con tus respuestas guardadas. A mejorar y Mis mejores salen '+
-    "cuando un tema lleva al menos 5 respuestas.</p>"+
+    '<p class="muted">Con tus respuestas guardadas. A mejorar y Mis mejores están '+
+    "bloqueados hasta tener 10 preguntas respondidas de un tema.</p>"+
     '<div class="fallas-grid">';
   h+=bloque("🔥 A mejorar",mejorar,
-    "Aún no hay datos suficientes: haz test de un tema (al menos 5 respuestas) y aquí saldrán los que más te cuestan.",
-    function(x){return '<span class="chip err">'+x.st.errPct+" % error</span>"},true);
+    "🔒 Bloqueado hasta tener 10 preguntas respondidas de un tema: haz el test de un tema y aquí saldrán los que más te cuestan.",
+    function(x){return '<span class="chip err">'+x.st.errPct+" % error</span>"},true,notaBloqueo);
   h+=bloque("🔔 No te olvides",olvides,
     "Aún no hay temas tocados: cuando hagas test, aquí saldrán los que llevas más tiempo sin tocar.",
     function(x){var d=diasDesde(x.st.ultima);
       return '<span class="chip amber">Repaso'+
         (d===null?"":d===0?" · hoy":d===1?" · hace 1 día":" · hace "+d+" días")+"</span>"});
   h+=bloque("🏆 Mis mejores",mejores,
-    "Aún no hay datos suficientes: haz test de un tema (al menos 5 respuestas) y aquí saldrán los que mejor llevas.",
-    function(x){return '<span class="chip ok">'+x.st.pct+" % acierto</span>"});
+    "🔒 Bloqueado hasta tener 10 preguntas respondidas de un tema: haz el test de un tema y aquí saldrán los que mejor llevas.",
+    function(x){return '<span class="chip ok">'+x.st.pct+" % acierto</span>"},false,notaBloqueo);
   return h+"</div></section>";
 }
 function progresoTemasHtml(){
