@@ -71,6 +71,11 @@ nav.bottom button.on{color:var(--teal-dark)}
 .mapa button.ans{background:var(--teal-soft);border-color:var(--teal)}
 .mapa button.mark{outline:2px solid var(--amber)}
 .mapa button.cur{border-color:var(--ink)}
+.mapa button.res{border:2px dashed var(--amber);background:var(--amber-soft)}
+.mapa button.res.ans{background:var(--teal-soft)}
+.mapa button sup{font-size:9px;font-weight:800;color:#7a4a08;margin-left:1px}
+.mapa-grupo{font-weight:800;margin:12px 0 2px}
+details.correccion summary{cursor:pointer;font-weight:800;font-size:18px;padding:6px 0}
 input,select,textarea{width:100%;border:1px solid var(--line);border-radius:12px;padding:12px;font:inherit;margin:6px 0 12px;background:#fff}
 label{font-weight:700;font-size:14px}
 .modal{position:fixed;inset:0;z-index:50;background:rgba(10,30,40,.55);display:grid;place-items:start center;overflow:auto;padding:18px 12px}
@@ -474,7 +479,7 @@ return{montar:montarExamen,
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 "use strict";
-window.AULA_VERSION="202612281144";
+window.AULA_VERSION="202612281215";
 /* Aula Auxiliar AGE C2, construida desde cero el 28/12/2026.
    Contenido reutilizado de la copia anterior; código y estado nuevos.
    Un solo almacén saneado. Temario siempre pinta la lista primero.
@@ -990,20 +995,35 @@ function empezarQuiz(cfg){
     idx:0,respuestas:{},marcadas:{},fin:false,resultado:null,
     limite:cfg.minutos?Date.now()+cfg.minutos*60000:0,
     sesionBloque:!!cfg.sesionBloque,sesionIdx:(cfg.sesionIdx===undefined?null:cfg.sesionIdx),anadirTema:cfg.anadirTema||0,
-    formula:cfg.formula||null,aviso:cfg.aviso||""};
+    formula:cfg.formula||null,aviso:cfg.aviso||"",
+    simulacro:!!cfg.simulacro||cfg.items.length===120,
+    mapaAbierto:false,pasoEj2:false};
   guardarEnCurso();render();
 }
 function guardarEnCurso(){
   if(!quiz||quiz.fin)return;
   var copia={id:quiz.id,titulo:quiz.titulo,items:quiz.items,modo:quiz.modo,idx:quiz.idx,
     respuestas:quiz.respuestas,marcadas:quiz.marcadas,sesionBloque:quiz.sesionBloque,sesionIdx:quiz.sesionIdx,
-    anadirTema:quiz.anadirTema,formula:quiz.formula,aviso:quiz.aviso,fecha:hoy()};
+    anadirTema:quiz.anadirTema,formula:quiz.formula,aviso:quiz.aviso,fecha:hoy(),
+    simulacro:!!quiz.simulacro,mapaAbierto:!!quiz.mapaAbierto};
   S.enCurso=S.enCurso.filter(function(t){return t.id!==quiz.id});
   S.enCurso.push(copia);S.enCurso=S.enCurso.slice(-10);guardar();
 }
+function esSim(q){return !!q.simulacro||q.items.length===120}
 function quizHtml(){
   var q=quiz;
   if(q.fin)return resultadoHtml();
+  if(esSim(q)&&q.pasoEj2){
+    return volverBarHtml("qSalir","Salir sin entregar")+
+    '<section class="card"><h2>Fin del Ejercicio 1</h2>'+
+    '<div class="aviso-amarillo">Has terminado el Ejercicio 1 (preguntas 1-65, '+
+    'con la reserva 61-65). Ahora empieza el Ejercicio 2 (preguntas 66-120, '+
+    'con la reserva 116-120). No entregues todavía: es la misma prueba y el '+
+    'tiempo sigue corriendo.</div>'+
+    '<div class="row"><button class="btn ghost" id="qVolverEj1" type="button">Volver al Ejercicio 1</button>'+
+    '<button class="btn" id="qEmpezarEj2" type="button">Empezar Ejercicio 2</button></div>'+
+    "</section>"+pie();
+  }
   var it=q.items[q.idx],resp=q.respuestas[q.idx];
   var h=volverBarHtml("qSalir","Salir sin entregar")+
     '<section class="card"><div class="row" style="justify-content:space-between">'+
@@ -1011,7 +1031,12 @@ function quizHtml(){
     (q.limite?'<b id="quizTimer">'+fmtClock((q.limite-Date.now())/1000)+"</b>":"")+"</div>";
   if(q.aviso)h+='<div class="aviso-amarillo">'+esc(q.aviso)+"</div>";
   if(q.formula)h+='<p class="muted">'+esc(q.formula)+"</p>";
+  if(esSim(q)){
+    h+='<p><span class="chip">'+(q.idx<65?"Ejercicio 1 · preguntas 1-65":"Ejercicio 2 · preguntas 66-120")+"</span>"+
+      (it.reserva?'<span class="chip amber">Reserva</span>':"")+"</p>";
+  }
   h+='<p class="muted">Pregunta '+(q.idx+1)+" de "+q.items.length+
+    (esSim(q)?(q.idx<65?" · Ejercicio 1":" · Ejercicio 2"):"")+
     (it.temaLabel?" · "+esc(it.temaLabel):"")+(it.reserva?" · Reserva":"")+"</p>";
   if(it.tabla)h+=it.tabla;
   h+="<h3>"+esc(it.q)+"</h3>";
@@ -1028,10 +1053,29 @@ function quizHtml(){
       (it.tipo?psicoExplHtml(it):" "+esc(it.e||"")+
       (it.hint?"<br><span class=\"muted\">"+esc(it.hint)+"</span>":""))+"</div>";
   }
-  h+='<div class="mapa">'+q.items.map(function(_,i){
+  var btnMapa=function(i){
     return '<button type="button" data-ir="'+i+'" class="'+
       (q.respuestas[i]!==undefined?"ans ":"")+(q.marcadas[i]?"mark ":"")+
-      (i===q.idx?"cur":"")+'">'+(i+1)+"</button>"}).join("")+"</div>";
+      (q.items[i].reserva?"res ":"")+(i===q.idx?"cur":"")+'"'+
+      (q.items[i].reserva?' title="Reserva" aria-label="Pregunta '+(i+1)+', reserva"':"")+
+      '>'+(i+1)+(q.items[i].reserva?"<sup>R</sup>":"")+"</button>"};
+  if(esSim(q)){
+    var nResp=Object.keys(q.respuestas).length;
+    var nMarc=Object.keys(q.marcadas).filter(function(k){return q.marcadas[k]}).length;
+    h+='<p><button class="btn soft" id="qMapaToggle" type="button" aria-expanded="'+
+      (q.mapaAbierto?"true":"false")+'">Revisión de preguntas '+(q.mapaAbierto?"▾":"▸")+
+      " · "+nResp+" de "+q.items.length+" respondidas"+
+      (nMarc?" · "+nMarc+" marcadas":"")+"</button></p>";
+    if(q.mapaAbierto){
+      h+='<p class="mapa-grupo">Ejercicio 1 · preguntas 1-60 · reserva 61-65</p>'+
+        '<div class="mapa">'+q.items.slice(0,65).map(function(_,i){return btnMapa(i)}).join("")+"</div>"+
+        '<p class="mapa-grupo">Ejercicio 2 · preguntas 66-115 · reserva 116-120</p>'+
+        '<div class="mapa">'+q.items.slice(65).map(function(_,j){return btnMapa(j+65)}).join("")+"</div>"+
+        '<p class="muted">Las de reserva van con borde discontinuo y una R pequeña.</p>';
+    }
+  }else{
+    h+='<div class="mapa">'+q.items.map(function(_,i){return btnMapa(i)}).join("")+"</div>";
+  }
   h+='<div class="row">'+
     '<button class="btn ghost" id="qPrev" type="button" '+(q.idx===0?"disabled":"")+">Anterior</button>"+
     '<button class="btn ghost" id="qMark" type="button">'+(q.marcadas[q.idx]?"Desmarcar":"Marcar")+"</button>"+
@@ -1055,7 +1099,12 @@ function bindQuiz(){
     b.onclick=function(){q.idx=+b.dataset.ir;guardarEnCurso();render()}});
   var b;
   if(b=$("#qPrev"))b.onclick=function(){q.idx--;guardarEnCurso();render()};
-  if(b=$("#qNext"))b.onclick=function(){q.idx++;guardarEnCurso();render()};
+  if(b=$("#qNext"))b.onclick=function(){
+    if(esSim(q)&&q.idx===64){q.pasoEj2=true;guardarEnCurso();render();return}
+    q.idx++;guardarEnCurso();render()};
+  if(b=$("#qMapaToggle"))b.onclick=function(){q.mapaAbierto=!q.mapaAbierto;guardarEnCurso();render()};
+  if(b=$("#qEmpezarEj2"))b.onclick=function(){q.pasoEj2=false;q.idx=65;guardarEnCurso();render()};
+  if(b=$("#qVolverEj1"))b.onclick=function(){q.pasoEj2=false;guardarEnCurso();render()};
   if(b=$("#qMark"))b.onclick=function(){q.marcadas[q.idx]=!q.marcadas[q.idx];guardarEnCurso();render()};
   if(b=$("#qFinish"))b.onclick=function(){terminarQuiz(false)};
   if(b=$("#qFinish2"))b.onclick=function(){terminarQuiz(false)};
@@ -1105,19 +1154,37 @@ function resultadoHtml(){
     "<p>"+r.aciertos+" aciertos · "+r.fallos+" fallos · "+r.blancos+" en blanco</p>"+
     "<p>Nota con penalización (fallo −1/3): <b>"+
     (Math.round(r.nota*100)/100).toString().replace(".",",")+"</b></p>"+
+    (esSim(q)?(function(){
+      var ra=0,rf=0,rb=0;
+      q.items.forEach(function(it,i){if(!it.reserva)return;
+        var resp=q.respuestas[i];
+        if(resp===undefined)rb++;else if(resp===it.c)ra++;else rf++;});
+      return "<p class=\"muted\">Reserva (10): "+ra+" aciertos · "+rf+" fallos · "+rb+" en blanco.</p>";
+    })():"")+
     '<div class="row">';
   if(q.sesionBloque)h+='<button class="btn ghost" id="resBloque" type="button">Seguir con la sesión</button>';
   h+="</div></section>";
-  h+='<section class="card"><h2>Corrección</h2>'+q.items.map(function(it,i){
+  var correccion=q.items.map(function(it,i){
     var resp=q.respuestas[i];
-    return '<div class="bloque"><div class="n">'+(i+1)+'</div><div style="flex:1">'+
+    return (esSim(q)&&i===65?'<p class="mapa-grupo">Ejercicio 2 · preguntas 66-115 · reserva 116-120</p>':"")+
+      '<div class="bloque"><div class="n">'+(i+1)+'</div><div style="flex:1">'+
+      (esSim(q)?'<span class="muted">'+(i<65?"Ejercicio 1":"Ejercicio 2")+
+        (it.reserva?" · Reserva":"")+"</span><br>":"")+
       "<b>"+esc(it.q)+"</b><br>"+
       (resp===undefined?'<span class="muted">En blanco.</span> ':
         resp===it.c?'<span class="okmsg">Tu respuesta: '+esc(it.o[resp])+"</span> ":
         '<span class="err">Tu respuesta: '+esc(it.o[resp])+"</span> ")+
       "Correcta: <b>"+esc(it.o[it.c])+"</b><br>"+
       (it.tipo?'<div class="expl">'+psicoExplHtml(it)+"</div>":
-      '<span class="muted">'+esc(it.e||"")+"</span>")+"</div></div>"}).join("")+"</section>";
+      '<span class="muted">'+esc(it.e||"")+"</span>")+"</div></div>"}).join("");
+  if(esSim(q)){
+    h+='<section class="card"><details class="correccion">'+
+      "<summary>Corrección pregunta a pregunta ▸</summary>"+
+      '<p class="mapa-grupo">Ejercicio 1 · preguntas 1-60 · reserva 61-65</p>'+
+      correccion+"</details></section>";
+  }else{
+    h+='<section class="card"><h2>Corrección</h2>'+correccion+"</section>";
+  }
   return h+pie();
 }
 function bindResultado(){
@@ -1206,7 +1273,9 @@ function bindTest(){
       quiz={id:t.id,titulo:t.titulo,items:t.items,modo:t.modo,idx:t.idx||0,
         respuestas:t.respuestas||{},marcadas:t.marcadas||{},fin:false,resultado:null,
         limite:0,sesionBloque:!!t.sesionBloque,sesionIdx:(t.sesionIdx===undefined?null:t.sesionIdx),anadirTema:t.anadirTema||0,
-        formula:t.formula||null,aviso:t.aviso||""};
+        formula:t.formula||null,aviso:t.aviso||"",
+        simulacro:!!t.simulacro||t.items.length===120,
+        mapaAbierto:!!t.mapaAbierto,pasoEj2:false};
       render();
     }});
   Array.prototype.forEach.call(document.querySelectorAll("[data-descartar]"),function(x){
@@ -1249,13 +1318,13 @@ function montarCompleto(){
 }
 function bindSimulacros(){
   $("#simCompleto").onclick=function(){empezarQuiz({titulo:"Simulacro completo",
-    items:montarCompleto(),modo:"final",minutos:110,
+    items:montarCompleto(),modo:"final",minutos:110,simulacro:true,
     formula:"Acierto +1 · Fallo −1/3 · Blanco 0"})};
   $("#simPred").onclick=function(){
     var items=window.AULA_PRED.montar().map(function(q,i){
       return{id:"pred"+i+"-"+q.q.slice(0,24),q:q.q,o:q.o,c:q.a,e:q.e,
         tema:0,temaLabel:q.t+" · "+q.grupo,reserva:!!q.reserva,tabla:q.tabla||null}});
-    empezarQuiz({titulo:"Simulacro predictivo",items:items,modo:"final",minutos:110,
+    empezarQuiz({titulo:"Simulacro predictivo",items:items,modo:"final",minutos:110,simulacro:true,
       formula:"Acierto +1 · Fallo −1/3 · Blanco 0",
       aviso:"Predicción por patrones, no el examen real ni una filtración."});
   };
