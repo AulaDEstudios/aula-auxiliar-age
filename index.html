@@ -479,7 +479,7 @@ return{montar:montarExamen,
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 "use strict";
-window.AULA_VERSION="202612281239";
+window.AULA_VERSION="202612281302";
 /* Aula Auxiliar AGE C2, construida desde cero el 28/12/2026.
    Contenido reutilizado de la copia anterior; código y estado nuevos.
    Un solo almacén saneado. Temario siempre pinta la lista primero.
@@ -1391,8 +1391,12 @@ function simulacrosHtml(){
     '<section class="card"><h2>Simulacro predictivo</h2>'+
     '<div class="aviso-amarillo">Ojo: esto es una predicción por patrones de exámenes anteriores, '+
     "no el examen real ni una filtración. Sirve para practicar lo que más suele caer.</div>"+
+    "<p>Igual que el completo: Ejercicio 1, preguntas 1-60 + 5 de reserva (61-65); "+
+    "Ejercicio 2, preguntas 66-115 + 5 de reserva (116-120). La reserva va marcada, "+
+    "se corrige aparte y no cuenta en la nota. Al terminar cada parte ves su nota y "+
+    "el corte de referencia, y al entregar la nota final sobre 100 y la media de los dos ejercicios.</p>"+
     '<p><span class="chip">110 + 10 de reserva</span><span class="chip">110 min</span>'+
-    '<span class="chip amber">Fallo resta 1/3</span></p>'+
+    '<span class="chip">4 opciones</span><span class="chip amber">Fallo resta 1/3</span></p>'+
     '<button class="btn" id="simPred" type="button">Empezar predictivo</button></section>'+pie();
 }
 function montarCompleto(){
