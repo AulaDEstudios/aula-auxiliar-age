@@ -53,6 +53,10 @@ header.top{position:sticky;top:0;z-index:30;background:#fff;border-bottom:1px so
 .fallas-bloque{border:1px solid var(--line);border-radius:14px;padding:12px;background:var(--surface2)}
 .fallas-bloque h3{font-size:18px;margin-bottom:4px}
 .fallas-bloque .bloque{background:#fff;flex-wrap:wrap}
+.fallas-cab{display:flex;align-items:center;gap:8px}.fallas-cab h3{flex:1}
+.info-btn{border:1px solid var(--line);background:#fff;border-radius:999px;width:34px;height:34px;font-size:18px;cursor:pointer;color:var(--teal-dark)}
+.como-calcula{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px;margin:8px 0}
+.como-calcula h4{margin:0 0 6px;font-size:17px}.como-calcula ul{margin:6px 0 0;padding-left:20px}
 .tema-progreso{padding:10px 0;border-bottom:1px solid var(--line)}
 .tema-progreso:last-child{border-bottom:0}
 .tema-progreso .bar{margin-top:6px}
@@ -492,7 +496,7 @@ return{montar:montarExamen,
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 "use strict";
-window.AULA_VERSION="202612290035";
+window.AULA_VERSION="202612290050";
 /* Aula Auxiliar AGE C2, construida desde cero el 28/12/2026.
    Contenido reutilizado de la copia anterior; código y estado nuevos.
    Un solo almacén saneado. Temario siempre pinta la lista primero.
@@ -973,7 +977,25 @@ function irAlBloque(s){
 /* Dónde fallas en tres bloques, como las capturas de Tafa (29/12/2026):
    solo lee S.respuestas, no cambia cómo se cuentan los resultados.
    A mejorar / Mis mejores piden al menos 5 respuestas en el tema para
-   no sacar porcentajes de una sola pregunta; sin eso se dice en pantalla. */
+   no sacar porcentajes de una sola pregunta; sin eso se dice en pantalla.
+   Orden de A mejorar (aprobado 29/12/2026): puntuación que combina
+   precisión reciente (30 días), fallos recientes (14 días), días desde
+   el último intento y volumen de preguntas respondidas. Solo cambia
+   el orden de la lista, no el conteo de aciertos y fallos. */
+function puntuacionMejorar(n,st){
+  var ok30=0,ko30=0,ko14=0;
+  Object.keys(S.respuestas).forEach(function(k){var r=S.respuestas[k];
+    if(r.tema!==n)return;
+    var d=diasDesde(r.fecha);
+    if(d!==null&&d<30){if(r.ok)ok30++;else ko30++}
+    if(d!==null&&d<14&&!r.ok)ko14++});
+  var tot30=ok30+ko30;
+  var errReciente=tot30?ko30/tot30:(st.errPct||0)/100;
+  var dUlt=diasDesde(st.ultima);
+  var dias=dUlt===null?1:Math.min(dUlt/30,1);
+  return 0.45*errReciente+0.25*Math.min(ko14/10,1)+0.15*dias+
+    0.15*Math.min(st.total/20,1);
+}
 function filaFallas(x,chip){
   return '<div class="bloque"><div class="n">'+x.t.num+"</div><div style=\"flex:1;min-width:160px\">"+
     "<b>"+esc(x.t.label)+"</b> "+chip+"<br>"+esc(x.t.title)+"<br>"+
@@ -986,7 +1008,8 @@ function dondeFallasHtml(resumen){
   var filas=DATA.temas.map(function(t){return{t:t,st:statsTema(t.num)}});
   var conDatos=filas.filter(function(x){return x.st.total>=5});
   var mejorar=conDatos.filter(function(x){return x.st.ko>0})
-    .sort(function(a,b){return b.st.errPct-a.st.errPct||b.st.ko-a.st.ko||a.t.num-b.t.num}).slice(0,3);
+    .map(function(x){x.score=puntuacionMejorar(x.t.num,x.st);return x})
+    .sort(function(a,b){return b.score-a.score||b.st.errPct-a.st.errPct||b.st.ko-a.st.ko||a.t.num-b.t.num}).slice(0,3);
   var mejores=conDatos.filter(function(x){return x.st.ok>0})
     .sort(function(a,b){return b.st.pct-a.st.pct||b.st.ok-a.st.ok||a.t.num-b.t.num}).slice(0,3);
   var olvides=filas.filter(function(x){return x.st.total>0})
@@ -995,8 +1018,17 @@ function dondeFallasHtml(resumen){
       if(a.st.ultima&&!b.st.ultima)return 1;
       return String(a.st.ultima).localeCompare(String(b.st.ultima))||a.t.num-b.t.num;
     }).slice(0,3);
-  function bloque(titulo,lista,vacio,chipFn){
-    return '<div class="fallas-bloque"><h3>'+titulo+"</h3>"+
+  function bloque(titulo,lista,vacio,chipFn,info){
+    return '<div class="fallas-bloque"><div class="fallas-cab"><h3>'+titulo+"</h3>"+
+      (info?'<button class="info-btn" data-como-calcula type="button" aria-label="Cómo se calcula A mejorar" aria-expanded="false">ⓘ</button>':"")+
+      "</div>"+
+      (info?'<div class="como-calcula" data-como-calcula-panel hidden><h4>¿Cómo se calcula?</h4>'+
+        "<p>A mejorar se calcula por un orden basado en una puntuación que combina:</p><ul>"+
+        "<li><b>Precisión reciente</b> (últimos 30 días).</li>"+
+        "<li><b>Fallos recientes</b> (últimos 14 días).</li>"+
+        "<li><b>Días desde el último intento</b>.</li>"+
+        "<li><b>Volumen de preguntas respondidas</b>.</li></ul>"+
+        '<p class="muted">Solo cambia el orden de la lista; tus aciertos y fallos se cuentan igual que antes.</p></div>':"")+
       (lista.length?lista.map(function(x){return filaFallas(x,chipFn(x))}).join("")
         :'<p class="muted">'+vacio+"</p>")+"</div>";
   }
@@ -1006,7 +1038,7 @@ function dondeFallasHtml(resumen){
     '<div class="fallas-grid">';
   h+=bloque("🔥 A mejorar",mejorar,
     "Aún no hay datos suficientes: haz test de un tema (al menos 5 respuestas) y aquí saldrán los que más te cuestan.",
-    function(x){return '<span class="chip err">'+x.st.errPct+" % error</span>"});
+    function(x){return '<span class="chip err">'+x.st.errPct+" % error</span>"},true);
   h+=bloque("🔔 No te olvides",olvides,
     "Aún no hay temas tocados: cuando hagas test, aquí saldrán los que llevas más tiempo sin tocar.",
     function(x){var d=diasDesde(x.st.ultima);
@@ -1039,6 +1071,9 @@ function progresoTemasHtml(){
   return h+"</section>";
 }
 function bindDondeFallas(){
+  Array.prototype.forEach.call(document.querySelectorAll("[data-como-calcula]"),function(b){
+    b.onclick=function(){var panel=b.closest(".fallas-bloque").querySelector("[data-como-calcula-panel]");
+      if(panel){panel.hidden=!panel.hidden;b.setAttribute("aria-expanded",String(!panel.hidden))}}});
   Array.prototype.forEach.call(document.querySelectorAll("[data-leer]"),function(b){
     b.onclick=function(){navegar("temario",+b.dataset.leer)}});
   Array.prototype.forEach.call(document.querySelectorAll("[data-test10]"),function(b){
