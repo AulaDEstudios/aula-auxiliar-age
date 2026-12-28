@@ -482,7 +482,7 @@ return{montar:montarExamen,
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 "use strict";
-window.AULA_VERSION="202612282213";
+window.AULA_VERSION="202612282230";
 /* Aula Auxiliar AGE C2, construida desde cero el 28/12/2026.
    Contenido reutilizado de la copia anterior; código y estado nuevos.
    Un solo almacén saneado. Temario siempre pinta la lista primero.
@@ -973,7 +973,7 @@ function bindDondeFallas(){
     b.onclick=function(){navegar("temario",+b.dataset.leer)}});
   Array.prototype.forEach.call(document.querySelectorAll("[data-test10]"),function(b){
     b.onclick=function(){var n=+b.dataset.test10;
-      empezarQuiz({titulo:"Test del Tema "+n,items:shuffle(bancoTema(n)).slice(0,10),modo:"inmediata"})}});
+      empezarQuiz({titulo:"Test del Tema "+n,items:shuffle(bancoTema(n)).slice(0,10),modo:"inmediata",anadirTema:n})}});
 }
 
 /* Test del tema desde el lector o la lista: si la sesión de hoy está en
@@ -988,7 +988,7 @@ function testTemaCfg(n){
       items:shuffle(bancoTema(n)).slice(0,10),modo:"inmediata",
       sesionBloque:true,sesionIdx:2,anadirTema:n};
   return{titulo:"Test del Tema "+n,
-    items:shuffle(bancoTema(n)).slice(0,20),modo:"inmediata"};
+    items:shuffle(bancoTema(n)).slice(0,20),modo:"inmediata",anadirTema:n};
 }
 
 /* ---------- Motor de test / simulacro ---------- */
@@ -1258,6 +1258,12 @@ function resultadoHtml(){
       r.reserva.aciertos+" aciertos · "+r.reserva.fallos+" fallos · "+
       r.reserva.blancos+" en blanco.</p>":"")+
     '<div class="row">';
+  if(q.anadirTema&&!esSim(q)){
+    var usadosRes={};q.items.forEach(function(it){usadosRes[it.id]=1});
+    var quedan=bancoTema(q.anadirTema).filter(function(it){return !usadosRes[it.id]}).length;
+    if(quedan)h+='<button class="btn" id="resAnadir" type="button">Añadir '+
+      Math.min(10,quedan)+' preguntas más</button>';
+  }
   if(q.sesionBloque)h+='<button class="btn ghost" id="resBloque" type="button">Seguir con la sesión</button>';
   h+="</div></section>";
   var correccion=q.items.map(function(it,i){
@@ -1287,6 +1293,16 @@ function bindResultado(){
   var b;
   if(b=$("#resVolver"))b.onclick=volverAtras;
   if(b=$("#resBloque"))b.onclick=function(){quiz=null;pila=[];vista="inicio";lectorTema=null;render()};
+  if(b=$("#resAnadir"))b.onclick=function(){
+    var usados={};quiz.items.forEach(function(it){usados[it.id]=1});
+    var extra=shuffle(bancoTema(quiz.anadirTema)).filter(function(it){return !usados[it.id]}).slice(0,10);
+    if(!extra.length)return;
+    /* Test nuevo del mismo tema, sin repetir las ya hechas. Si era el
+       bloque 3, la sesión ya avanzó al entregar el primero: este extra
+       no la vuelve a avanzar ni se salta el repaso. */
+    empezarQuiz({titulo:quiz.titulo,items:extra,modo:quiz.modo,
+      sesionBloque:quiz.sesionBloque,sesionIdx:quiz.sesionIdx,anadirTema:quiz.anadirTema});
+  };
 }
 
 /* ---------- Test ---------- */
@@ -1360,7 +1376,7 @@ function bindTest(){
   Array.prototype.forEach.call(document.querySelectorAll("[data-tematest]"),function(x){
     x.onclick=function(){var n=+x.dataset.tematest;
       empezarQuiz({titulo:"Test del Tema "+n,items:shuffle(bancoTema(n)).slice(0,20),
-        modo:$("#modoTema").value})}});
+        modo:$("#modoTema").value,anadirTema:n})}});
   Array.prototype.forEach.call(document.querySelectorAll("[data-seguir]"),function(x){
     x.onclick=function(){
       var t=S.enCurso.filter(function(e){return e.id===+x.dataset.seguir})[0];
