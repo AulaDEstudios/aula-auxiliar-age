@@ -471,7 +471,7 @@ return{montar:montarExamen,
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 "use strict";
-window.AULA_VERSION="202612280827";
+window.AULA_VERSION="202612280945";
 /* Aula Auxiliar AGE C2, construida desde cero el 28/12/2026.
    Contenido reutilizado de la copia anterior; código y estado nuevos.
    Un solo almacén saneado. Temario siempre pinta la lista primero.
@@ -532,14 +532,71 @@ function tablaHtml(tb){var h='<table class="tabla"><caption><b>'+esc(tb.title||"
   return h+"</table>"}
 function bancoTema(n){var t=temaPorNum(n);return t.preguntas.map(function(q){return itemTema(t,q)})}
 function bancoTodo(){var a=[];DATA.temas.forEach(function(t){a=a.concat(bancoTema(t.num))});return a}
+function psicoScore(tipo,q){
+  var s=0;
+  if(tipo==="ecuaciones"){
+    if(/Pienso/.test(q))s=3;
+    else if(/\d+x\s*[+\-−]/.test(q))s=2;
+    else if(/\d+x|÷/.test(q))s=1;
+  }else if(tipo==="porcentajes"){
+    if(/descuento|sube|baja|pagas|original/.test(q))s=2;
+    else if(/^(¿Cuánto es el )?(5|15|30|40|60|70|80|90) %/.test(q))s=1;
+  }else if(tipo==="series"){
+    var nums=(q.match(/\d+/g)||[]).map(Number);
+    if(nums.length>2&&nums[0]&&nums[1]%nums[0]===0&&nums[1]!==nums[0])s=2;
+    else if(nums.length>2&&nums[1]<nums[0])s=1;
+    if(nums.some(function(n){return n>=90}))s+=1;
+  }else{
+    s=Math.min(4,Math.floor(q.length/45));
+    if(/Sinónimo|Antónimo/.test(q))s+=1;
+    if(/tabla|Tabla/.test(q))s+=2;
+  }
+  return s;
+}
 function psicoItems(tipo){
   var a=[];
   DATA.psico.forEach(function(q){if(!tipo||q[1]===tipo)
-    a.push({id:"ps"+q[0],q:q[3],o:q[4],c:q[5],e:(q[6]||[]).join(" "),tema:0,
-      temaLabel:"Psicotécnicos · "+q[1]+" · "+q[2],nivel:q[2]})});
-  DATA.psicoBanco.forEach(function(q){if(!tipo||tipo==="verbal")
-    a.push({id:"pb"+q[0],q:q[1],o:q[2],c:q[3],e:q[4],hint:q[5]||"",tema:0,temaLabel:"Psicotécnicos · verbal"})});
+    a.push({id:"ps"+q[0],q:q[3],o:q[4],c:q[5],e:(q[6]||[]).join(" "),tema:0,tipo:q[1],
+      temaLabel:"Psicotécnicos · "+q[1]+" · "+q[2],nivel:q[2],score:psicoScore(q[1],q[3])})});
+  DATA.psicoBanco.forEach(function(q){if(!tipo||tipo==="verbal"){
+    var tabla=!!q[8];
+    a.push({id:"pb"+q[0],q:q[1],o:q[2],c:q[3],e:q[4],hint:q[5]||"",tema:0,tipo:"verbal",
+      temaLabel:"Psicotécnicos · verbal"+(tabla?" · tabla":""),
+      nivel:q[0]<3071?"Fácil":q[0]<3151?"Medio":"Difícil",
+      score:(q[0]-3001)/25+(tabla?1:0),
+      tabla:tabla&&DATA.tablas[q[8]]?tablaHtml(DATA.tablas[q[8]]):null})}});
   return a;
+}
+/* Empieza sencillo de verdad y sube poco a poco dentro del tipo:
+   10 = 7 fáciles + 3 medios; 20 = 12 + 6 + 2 difíciles; 30 = 16 + 10 + 4. */
+function psicoProgresivo(tipo,n){
+  var pool=psicoItems(tipo);
+  var cuotas=n<=10?[7,3,0]:n<=20?[12,6,2]:[16,10,4];
+  var niveles=["Fácil","Medio","Difícil"],out=[];
+  niveles.forEach(function(nivel,i){
+    var bucket=pool.filter(function(q){return q.nivel===nivel});
+    bucket.forEach(function(q){
+      q._orden=(S.respuestas[q.id]&&S.respuestas[q.id].ok?100:0)+q.score+Math.random()*0.9});
+    bucket.sort(function(x,y){return x._orden-y._orden});
+    if(tipo){out=out.concat(bucket.slice(0,cuotas[i]));return}
+    /* Todos: bloques de 3 del mismo tipo, no saltar de tipo en cada pregunta. */
+    var porTipo={},orden=["ecuaciones","porcentajes","series","verbal"],sel=[];
+    bucket.forEach(function(q){(porTipo[q.tipo]=porTipo[q.tipo]||[]).push(q)});
+    while(sel.length<cuotas[i]){
+      var quedan=false;
+      orden.forEach(function(t){
+        for(var k=0;k<3&&sel.length<cuotas[i]&&porTipo[t]&&porTipo[t].length;k++){
+          sel.push(porTipo[t].shift());quedan=true}});
+      if(!quedan)break;
+    }
+    out=out.concat(sel);
+  });
+  if(out.length<n){
+    var usados={};out.forEach(function(q){usados[q.id]=1});
+    out=out.concat(pool.filter(function(q){return !usados[q.id]})
+      .sort(function(x,y){return x.score-y.score}).slice(0,n-out.length));
+  }
+  return out.slice(0,n);
 }
 function statsTema(n){
   var ok=0,ko=0;
@@ -732,7 +789,7 @@ function irAlBloque(s){
     else{vista="temario";lectorTema=s.tema;render()}
   }
   else empezarQuiz({titulo:"Psicotécnicos · sesión",
-    items:shuffle(psicoItems()).slice(0,10),modo:"inmediata",sesionBloque:true});
+    items:psicoProgresivo(null,10),modo:"inmediata",sesionBloque:true});
 }
 function dondeFallasHtml(resumen){
   var filas=DATA.temas.map(function(t){return{t:t,st:statsTema(t.num)}})
@@ -908,7 +965,7 @@ function testHtml(){
   h+='<section class="card"><h2>Repaso de fallos</h2><p>'+
     (f?f+" preguntas pendientes de repasar.":"No tienes fallos pendientes.")+"</p>"+
     (f?'<button class="btn" id="repasoBtn" type="button">Repasar fallos</button>':"")+"</section>";
-  h+='<section class="card"><h2>Psicotécnicos</h2>'+
+  h+='<section class="card"><h2>Psicotécnicos</h2><p>Empieza sencillo y sube poco a poco.</p>'+
     '<label>Tipo</label><select id="psicoTipo">'+
     '<option value="">Todos</option><option value="ecuaciones">Ecuaciones</option>'+
     '<option value="porcentajes">Porcentajes</option><option value="series">Series</option>'+
@@ -951,10 +1008,8 @@ function bindTest(){
     items:shuffle(fallosPendientes()).slice(0,20),modo:"inmediata"})};
   if(b=$("#psicoBtn"))b.onclick=function(){
     var tipo=$("#psicoTipo").value,n=+$("#psicoNum").value;
-    var pool=psicoItems(tipo||null);
-    var orden={"Fácil":0,"Medio":1,"Difícil":2};
-    pool=shuffle(pool).sort(function(x,y){return (orden[x.nivel]||1)-(orden[y.nivel]||1)});
-    empezarQuiz({titulo:"Psicotécnicos"+(tipo?" · "+tipo:""),items:pool.slice(0,n),modo:"inmediata"});
+    empezarQuiz({titulo:"Psicotécnicos"+(tipo?" · "+tipo:""),
+      items:psicoProgresivo(tipo||null,n),modo:"inmediata"});
   };
   Array.prototype.forEach.call(document.querySelectorAll("[data-tematest]"),function(x){
     x.onclick=function(){var n=+x.dataset.tematest;
