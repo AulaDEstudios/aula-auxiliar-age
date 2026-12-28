@@ -63,6 +63,7 @@ nav.bottom button.on{color:var(--teal-dark)}
 .opt.ok{border-color:var(--green);background:var(--green-soft)}
 .opt.ko{border-color:var(--red);background:var(--red-soft)}
 .expl{background:var(--blue-soft);border-radius:14px;padding:14px;margin:10px 0}
+.expl p{margin:10px 0}.expl ol{margin:6px 0 10px;padding-left:24px}.expl li{margin:5px 0}
 .mapa{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
 .mapa button{width:38px;height:38px;border-radius:10px;border:1px solid var(--line);background:#fff;font-weight:700}
 .mapa button.ans{background:var(--teal-soft);border-color:var(--teal)}
@@ -471,7 +472,7 @@ return{montar:montarExamen,
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 "use strict";
-window.AULA_VERSION="202612281047";
+window.AULA_VERSION="202612281130";
 /* Aula Auxiliar AGE C2, construida desde cero el 28/12/2026.
    Contenido reutilizado de la copia anterior; código y estado nuevos.
    Un solo almacén saneado. Temario siempre pinta la lista primero.
@@ -557,17 +558,129 @@ function psicoScore(tipo,q){
 function psicoItems(tipo){
   var a=[];
   DATA.psico.forEach(function(q){if(!tipo||q[1]===tipo)
-    a.push({id:"ps"+q[0],q:q[3],o:q[4],c:q[5],e:(q[6]||[]).join(" "),tema:0,tipo:q[1],
+    a.push({id:"ps"+q[0],q:q[3],o:q[4],c:q[5],e:(q[6]||[]).join(" "),steps:q[6]||[],hint:q[7]||"",tema:0,tipo:q[1],
       temaLabel:"Psicotécnicos · "+q[1]+" · "+q[2],nivel:q[2],score:psicoScore(q[1],q[3])})});
   DATA.psicoBanco.forEach(function(q){if(!tipo||tipo==="verbal"){
     var tabla=!!q[8];
     a.push({id:"pb"+q[0],q:q[1],o:q[2],c:q[3],e:q[4],hint:q[5]||"",tema:0,tipo:"verbal",
-      temaLabel:"Psicotécnicos · verbal"+(tabla?" · tabla":""),
+      temaLabel:"Psicotécnicos · verbal"+(tabla?" · tabla":""),cat:q[6],
       nivel:q[0]<3071?"Fácil":q[0]<3151?"Medio":"Difícil",
       score:(q[0]-3001)/25+(tabla?1:0),
       tabla:tabla&&DATA.tablas[q[8]]?tablaHtml(DATA.tablas[q[8]]):null})}});
   return a;
 }
+
+/* Explicación psicotécnica aprobada por Tafa (28/12/2026): apartados
+   Qué buscamos / La idea / Paso a paso / Resultado / Comprobación.
+   Larga pero clara: nada de «se anulan» ni de escribir la operación
+   en los dos lados, que le lía; lo que suma o resta junto a la x
+   pasa al otro lado haciendo lo contrario. */
+function limpiaExpl(p){
+  if(/^Queda:/.test(p)&&/se anulan/.test(p))return "";
+  var s=String(p||"");
+  s=s.replace(/Piensa la igualdad como una balanza[^.]*\.\s*/g,"");
+  s=s.replace(/Todo lo que hagamos a un lado[^.]*\.\s*/g,"");
+  s=s.replace(/Al multiplicar los dos lados[^.]*\.\s*/g,"");
+  s=s.replace(/En realidad hacemos lo mismo en los dos lados[^.]*\.\s*/g,"");
+  s=s.replace(/Despejar la x es justamente eso: dejarla sola en un lado\.\s*/g,"");
+  s=s.replace(/:\s*no se mueve por arte de magia, [^.]*\./g,".");
+  s=s.replace(/,\s*es decir, (?:dividimos|multiplicamos|sumamos|restamos) [^.]*?(?=\.|$)/g,"");
+  s=s.replace(/:\s*(?:sumamos|restamos|multiplicamos|dividimos) [^.]*?(?=\.|$)/g,"");
+  s=s.replace(/\s*\((«[^»]*»),\s*[^)]*dos lados[^)]*\)/g," ($1)");
+  s=s.replace(/\s*\(haciendo lo mismo en los dos lados\)/g,"");
+  s=s.replace(/\s*\(haciéndolo en los dos lados\)/g,"");
+  s=s.replace(/hacemos la operación contraria en los dos lados \(«(pasa [^»]*)»\)/g,"$1");
+  s=s.replace(/restamos ([\d,]+x) en los dos lados: eso es lo que significa «el \1 pasa restando»/g,"el $1 pasa restando");
+  s=s.replace(/restando ([\d,]+x) en los dos lados \(«pasa restando»\)/g,"el $1 pasa restando");
+  s=s.replace(/restamos ([\d,]+x) en los dos lados \(«pasa restando»\)/g,"el $1 pasa restando");
+  s=s.replace(/A la izquierda, [^.]*se anulan[^.]*\.\s*/g,"");
+  s=s.replace(/hay x en los dos lados/g,"hay x a la izquierda y a la derecha");
+  s=s.replace(/hay paréntesis en los dos lados/g,"hay paréntesis a la izquierda y a la derecha");
+  s=s.replace(/restando ([\d,]+x) en los dos lados \(«el \1 pasa restando»\)/g,"el $1 pasa restando a la izquierda");
+  s=s.replace(/Por eso se dice que «el ([+−-])\s*([\d,]+) pasa (sumando|restando)»/g,
+    function(m,signo,n,op){return "El "+n+" que "+(op==="sumando"?"resta":"suma")+
+      " pasa al otro lado "+op});
+  s=s.replace(/«el ([\d,]+) pasa dividiendo»/g,"el $1 que multiplica pasa al otro lado dividiendo");
+  s=s.replace(/«el ÷\s*([\d,]+) pasa multiplicando»/g,"el $1 que divide pasa al otro lado multiplicando");
+  return s.replace(/\s{2,}/g," ").trim();
+}
+function frasesExpl(p){
+  return (String(p||"").match(/[^.!?]+[.!?]+|[^.!?]+$/g)||[])
+    .map(function(x){return x.trim()}).filter(Boolean);
+}
+function psicoExplHtml(it){
+  if(!it.tipo)return esc(it.e||"");
+  var paras=(it.steps&&it.steps.length?it.steps:[it.e||""])
+    .map(limpiaExpl).filter(Boolean);
+  var resultado="",comprobacion="",resto=[];
+  paras.forEach(function(p){
+    if(/^Por tanto/.test(p)){resultado=p.replace(/^Por tanto,?\s*/,"");return}
+    if(/^Comprobación/.test(p)){comprobacion=p;return}
+    resto.push(p);
+  });
+  var buscamos="",idea="",pasos=[];
+  var ideaEcuaciones="Despejar la x es dejarla sola en un lado. "+
+    "Lo que está sumando o restando junto a la x pasa al otro lado haciendo lo contrario.";
+  if(it.tipo==="ecuaciones"){
+    idea=ideaEcuaciones;
+    if(resto.length&&/^Qué buscamos/.test(resto[0])){
+      buscamos=frasesExpl(resto.shift().replace(/^Qué buscamos:\s*/,"")).slice(0,2).join(" ");
+    }else buscamos="x es el número que no conocemos.";
+  }else if(it.tipo==="porcentajes"){
+    if(resto.length&&/^Primero/.test(resto[0]))buscamos=resto.shift();
+    else buscamos="La parte que pide el porcentaje.";
+    if(resto.length&&/^«Por ciento»/.test(resto[0])){
+      idea=frasesExpl(resto.shift())[0]+
+        " Se construye con piezas fáciles: el 10 %, el 25 % o el 5 %.";
+    }else idea="Primero hay que saber qué cantidad es el 100 %. "+
+      "Después se calcula la parte que piden, con piezas fáciles.";
+  }else if(it.tipo==="series"){
+    buscamos="El número que sigue en la serie.";
+    if(resto.length&&/^No adivines/.test(resto[0]))idea=resto.shift();
+    else idea="En una serie no se adivina: se compara cada término con el siguiente "+
+      "hasta descubrir la regla que se repite.";
+  }else{
+    var conX=/\bx\b/.test(it.q);
+    if(it.tabla){
+      buscamos="El dato que pide la pregunta, cruzando la fila y la columna de la tabla.";
+      idea="Busca primero la fila, después la columna, y quédate con el dato donde se cruzan.";
+    }else if(conX){
+      buscamos="x es el número que no conocemos.";idea=ideaEcuaciones;
+    }else if(/Sinónimo/.test(it.q)){
+      buscamos="Una palabra que signifique lo mismo.";
+      idea="Piensa qué significa la palabra y descarta las opciones que dicen otra cosa.";
+    }else if(/Antónimo/.test(it.q)){
+      buscamos="Una palabra que signifique lo contrario.";
+      idea="Piensa qué significa la palabra y busca la opción que dice lo contrario.";
+    }else{
+      buscamos="La opción correcta, fijándote bien en el enunciado.";
+      idea="Lee el enunciado despacio y descarta las opciones que no encajan.";
+    }
+    if(!comprobacion&&it.hint)comprobacion=it.hint;
+  }
+  resto.forEach(function(p){
+    frasesExpl(p).forEach(function(f){
+      if(/^Comprobación/.test(f)){if(!comprobacion)comprobacion=f}
+      else if(/^Por tanto/.test(f)){if(!resultado)resultado=f.replace(/^Por tanto,?\s*/,"")}
+      else pasos.push(f);
+    });
+  });
+  if(!pasos.length&&it.e)pasos=frasesExpl(limpiaExpl(it.e));
+  if(!resultado)resultado=it.o[it.c];
+  if(!/^x\b/.test(resultado))resultado=resultado.charAt(0).toUpperCase()+resultado.slice(1);
+  comprobacion=comprobacion.replace(/^Comprobación[^:]*:\s*/,"");
+  comprobacion=comprobacion.charAt(0).toUpperCase()+comprobacion.slice(1);
+  if(!/^x\b/.test(buscamos))buscamos=buscamos.charAt(0).toUpperCase()+buscamos.slice(1);
+  idea=idea.charAt(0).toUpperCase()+idea.slice(1);
+  var h='<p><b>Qué buscamos</b><br>'+esc(buscamos)+"</p>"+
+    '<p><b>La idea</b><br>'+esc(idea)+"</p>"+
+    '<p><b>Paso a paso</b></p><ol>'+
+    pasos.map(function(x){return "<li>"+esc(x)+"</li>"}).join("")+"</ol>"+
+    '<p><b>Resultado</b><br>'+esc(resultado)+"</p>";
+  if(comprobacion)h+='<p><b>Comprobación</b><br>'+esc(comprobacion)+"</p>";
+  return h;
+}
+
 /* Empieza sencillo de verdad y sube poco a poco dentro del tipo:
    10 = 7 fáciles + 3 medios; 20 = 12 + 6 + 2 difíciles; 30 = 16 + 10 + 4. */
 function psicoProgresivo(tipo,n){
@@ -860,8 +973,9 @@ function quizHtml(){
     return '<button type="button" class="'+cls+'" data-op="'+i+'">'+
       "ABCD"[i]+") "+esc(op)+"</button>"}).join("");
   if(q.modo==="inmediata"&&resp!==undefined){
-    h+='<div class="expl"><b>'+(resp===it.c?"Correcta.":"Incorrecta.")+"</b> "+esc(it.e||"")+
-      (it.hint?"<br><span class=\"muted\">"+esc(it.hint)+"</span>":"")+"</div>";
+    h+='<div class="expl"><b>'+(resp===it.c?"Correcta.":"Incorrecta.")+"</b>"+
+      (it.tipo?psicoExplHtml(it):" "+esc(it.e||"")+
+      (it.hint?"<br><span class=\"muted\">"+esc(it.hint)+"</span>":""))+"</div>";
   }
   h+='<div class="mapa">'+q.items.map(function(_,i){
     return '<button type="button" data-ir="'+i+'" class="'+
@@ -940,7 +1054,8 @@ function resultadoHtml(){
         resp===it.c?'<span class="okmsg">Tu respuesta: '+esc(it.o[resp])+"</span> ":
         '<span class="err">Tu respuesta: '+esc(it.o[resp])+"</span> ")+
       "Correcta: <b>"+esc(it.o[it.c])+"</b><br>"+
-      '<span class="muted">'+esc(it.e||"")+"</span></div></div>"}).join("")+"</section>";
+      (it.tipo?'<div class="expl">'+psicoExplHtml(it)+"</div>":
+      '<span class="muted">'+esc(it.e||"")+"</span>")+"</div></div>"}).join("")+"</section>";
   return h+pie();
 }
 function bindResultado(){
