@@ -479,7 +479,7 @@ return{montar:montarExamen,
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 "use strict";
-window.AULA_VERSION="202612281215";
+window.AULA_VERSION="202612281220";
 /* Aula Auxiliar AGE C2, construida desde cero el 28/12/2026.
    Contenido reutilizado de la copia anterior; código y estado nuevos.
    Un solo almacén saneado. Temario siempre pinta la lista primero.
@@ -1117,11 +1117,19 @@ function bindQuiz(){
 }
 function terminarQuiz(porTiempo){
   var q=quiz;if(!q||q.fin)return;
-  var ac=0,fa=0,bl=0;
+  /* Fórmula oficial: acierto +1, fallo −1/3, blanco 0, solo sobre las
+     que cuentan (110 en el simulacro). Las de reserva se corrigen
+     aparte y no entran en la nota ni en el total guardado. */
+  var ac=0,fa=0,bl=0,ra=0,rf=0,rb=0,cuentan=0;
   q.items.forEach(function(it,i){
     var r=q.respuestas[i];
-    if(r===undefined)bl++;
-    else if(r===it.c)ac++;else fa++;
+    if(it.reserva){
+      if(r===undefined)rb++;else if(r===it.c)ra++;else rf++;
+    }else{
+      cuentan++;
+      if(r===undefined)bl++;
+      else if(r===it.c)ac++;else fa++;
+    }
     if(r!==undefined&&it.tema){
       var prev=S.respuestas[it.id];
       S.respuestas[it.id]={ok:r===it.c,veces:(prev?prev.veces+1:1),tema:it.tema,fecha:hoy()};
@@ -1129,9 +1137,11 @@ function terminarQuiz(porTiempo){
   });
   var nota=ac-fa/3;
   q.fin=true;
-  q.resultado={aciertos:ac,fallos:fa,blancos:bl,total:q.items.length,nota:nota,porTiempo:!!porTiempo};
+  q.resultado={aciertos:ac,fallos:fa,blancos:bl,total:cuentan,nota:nota,porTiempo:!!porTiempo,
+    reserva:{aciertos:ra,fallos:rf,blancos:rb}};
   S.resultados.push({id:q.id,fecha:hoy(),titulo:q.titulo,aciertos:ac,fallos:fa,
-    blancos:bl,total:q.items.length,nota:Math.round(nota*100)/100});
+    blancos:bl,total:cuentan,nota:Math.round(nota*100)/100,sinReserva:true,
+    reserva:{aciertos:ra,fallos:rf,blancos:rb}});
   S.enCurso=S.enCurso.filter(function(t){return t.id!==q.id});
   /* Entregar el test de un bloque lo marca hecho en la sesión al momento.
      Antes había que pulsar además «Completar bloque» en el resultado y,
@@ -1154,13 +1164,9 @@ function resultadoHtml(){
     "<p>"+r.aciertos+" aciertos · "+r.fallos+" fallos · "+r.blancos+" en blanco</p>"+
     "<p>Nota con penalización (fallo −1/3): <b>"+
     (Math.round(r.nota*100)/100).toString().replace(".",",")+"</b></p>"+
-    (esSim(q)?(function(){
-      var ra=0,rf=0,rb=0;
-      q.items.forEach(function(it,i){if(!it.reserva)return;
-        var resp=q.respuestas[i];
-        if(resp===undefined)rb++;else if(resp===it.c)ra++;else rf++;});
-      return "<p class=\"muted\">Reserva (10): "+ra+" aciertos · "+rf+" fallos · "+rb+" en blanco.</p>";
-    })():"")+
+    (esSim(q)?"<p class=\"muted\">Reserva (10, no cuenta en la nota): "+
+      r.reserva.aciertos+" aciertos · "+r.reserva.fallos+" fallos · "+
+      r.reserva.blancos+" en blanco.</p>":"")+
     '<div class="row">';
   if(q.sesionBloque)h+='<button class="btn ghost" id="resBloque" type="button">Seguir con la sesión</button>';
   h+="</div></section>";
@@ -1291,7 +1297,7 @@ function simulacrosHtml(){
     "<p>110 preguntas en 110 minutos, con mapa y fórmula de nota.</p></div>"+
     '<section class="card"><h2>Simulacro completo</h2>'+
     "<p>Primera parte: 60 + 5 de reserva (Bloque I y psicotécnicas). "+
-    "Segunda parte: 50 + 5 de reserva (Bloque II, ofimática). 110 minutos en total.</p>"+
+    "Segunda parte: 50 + 5 de reserva (Bloque II, ofimática). 110 minutos en total. "+"La nota se calcula solo sobre las 110; las de reserva se corrigen aparte.</p>"+
     '<p><span class="chip">110 + 10 de reserva</span><span class="chip">110 min</span>'+
     '<span class="chip">4 opciones</span><span class="chip amber">Fallo resta 1/3</span></p>'+
     '<button class="btn" id="simCompleto" type="button">Empezar simulacro completo</button></section>'+
@@ -1319,13 +1325,13 @@ function montarCompleto(){
 function bindSimulacros(){
   $("#simCompleto").onclick=function(){empezarQuiz({titulo:"Simulacro completo",
     items:montarCompleto(),modo:"final",minutos:110,simulacro:true,
-    formula:"Acierto +1 · Fallo −1/3 · Blanco 0"})};
+    formula:"Acierto +1 · Fallo −1/3 · Blanco 0 · La reserva no cuenta en la nota"})};
   $("#simPred").onclick=function(){
     var items=window.AULA_PRED.montar().map(function(q,i){
       return{id:"pred"+i+"-"+q.q.slice(0,24),q:q.q,o:q.o,c:q.a,e:q.e,
         tema:0,temaLabel:q.t+" · "+q.grupo,reserva:!!q.reserva,tabla:q.tabla||null}});
     empezarQuiz({titulo:"Simulacro predictivo",items:items,modo:"final",minutos:110,simulacro:true,
-      formula:"Acierto +1 · Fallo −1/3 · Blanco 0",
+      formula:"Acierto +1 · Fallo −1/3 · Blanco 0 · La reserva no cuenta en la nota",
       aviso:"Predicción por patrones, no el examen real ni una filtración."});
   };
 }
@@ -1494,7 +1500,13 @@ function estadisticasHtml(){
   h+=dondeFallasHtml(false);
   if(tests)h+='<section class="card"><h2>Últimos tests</h2>'+
     S.resultados.slice(-10).reverse().map(function(r){
-      return "<p><b>"+esc(r.titulo)+"</b> · "+esc(r.fecha)+" · "+r.aciertos+"/"+r.total+"</p>"}).join("")+
+      /* Notas viejas de simulacro (total 120, con reserva) quedan como
+         estaban y se etiquetan; las nuevas van sin reserva. */
+      var notaTxt=(r.nota!==undefined&&r.nota!==null)
+        ?" · nota "+String(r.nota).replace(".",","):"";
+      if(r.sinReserva)notaTxt+=" (sin reserva)";
+      else if(r.total===120&&/simulacro/i.test(r.titulo))notaTxt+=" (antigua, con reserva)";
+      return "<p><b>"+esc(r.titulo)+"</b> · "+esc(r.fecha)+" · "+r.aciertos+"/"+r.total+notaTxt+"</p>"}).join("")+
     "</section>";
   return h+pie();
 }
