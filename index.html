@@ -46,6 +46,16 @@ header.top{position:sticky;top:0;z-index:30;background:#fff;border-bottom:1px so
 .bar i{display:block;height:100%;background:var(--teal);border-radius:99px}
 .chip{display:inline-block;background:var(--teal-soft);color:var(--teal-dark);border-radius:999px;padding:3px 10px;font-size:13px;font-weight:700;margin:2px 4px 2px 0}
 .chip.amber{background:var(--amber-soft);color:#7a4a08}
+.chip.err{background:var(--red-soft);color:#8f1d1d}
+.chip.ok{background:var(--green-soft);color:#0f6b43}
+.fallas-grid{display:grid;gap:12px}
+@media(min-width:760px){.fallas-grid{grid-template-columns:repeat(3,1fr)}}
+.fallas-bloque{border:1px solid var(--line);border-radius:14px;padding:12px;background:var(--surface2)}
+.fallas-bloque h3{font-size:18px;margin-bottom:4px}
+.fallas-bloque .bloque{background:#fff;flex-wrap:wrap}
+.tema-progreso{padding:10px 0;border-bottom:1px solid var(--line)}
+.tema-progreso:last-child{border-bottom:0}
+.tema-progreso .bar{margin-top:6px}
 .aviso-amarillo{background:#fff3c4;color:#5c3d08;border:1px solid #e9c766;border-radius:14px;padding:14px;margin:12px 0;font-weight:600}
 .tema{display:flex;gap:12px;align-items:flex-start}
 .tema .num{width:44px;height:44px;flex:none;border-radius:12px;background:var(--teal-soft);color:var(--teal-dark);display:grid;place-items:center;font-family:Archivo;font-weight:800}
@@ -482,7 +492,7 @@ return{montar:montarExamen,
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 "use strict";
-window.AULA_VERSION="202612282230";
+window.AULA_VERSION="202612290035";
 /* Aula Auxiliar AGE C2, construida desde cero el 28/12/2026.
    Contenido reutilizado de la copia anterior; código y estado nuevos.
    Un solo almacén saneado. Temario siempre pinta la lista primero.
@@ -723,10 +733,18 @@ function psicoProgresivo(tipo,n){
   return out.slice(0,n);
 }
 function statsTema(n){
-  var ok=0,ko=0;
+  var ok=0,ko=0,ultima="";
   Object.keys(S.respuestas).forEach(function(k){var r=S.respuestas[k];
-    if(r.tema===n){if(r.ok)ok++;else ko++}});
-  return{ok:ok,ko:ko,total:ok+ko,pct:(ok+ko)?Math.round(ok*100/(ok+ko)):null};
+    if(r.tema===n){if(r.ok)ok++;else ko++;
+      if(r.fecha&&r.fecha>ultima)ultima=r.fecha}});
+  var total=ok+ko;
+  return{ok:ok,ko:ko,total:total,pct:total?Math.round(ok*100/total):null,
+    errPct:total?Math.round(ko*100/total):null,ultima:ultima};
+}
+function diasDesde(fecha){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(fecha||""))return null;
+  var a=new Date(fecha+"T12:00:00"),b=new Date(hoy()+"T12:00:00");
+  return Math.max(0,Math.round((b-a)/86400000));
 }
 function fallosPendientes(){
   var ids=Object.keys(S.respuestas).filter(function(k){return !S.respuestas[k].ok});
@@ -786,7 +804,7 @@ function render(){
   else if(vista==="temario"){app.innerHTML=(lectorTema?"":barra)+
       (lectorTema?lectorHtml(lectorTema):temarioHtml());
     if(lectorTema)bindLector();else bindTemario()}
-  else if(vista==="estadisticas")app.innerHTML=barra+estadisticasHtml();
+  else if(vista==="estadisticas")app.innerHTML=barra+estadisticasHtml(),bindDondeFallas();
   else if(vista==="ayuda")app.innerHTML=barra+ayudaHtml(),bindAyuda();
   bindVolver("#volverBtn");
   window.scrollTo(0,0);
@@ -952,20 +970,72 @@ function irAlBloque(s){
   else empezarQuiz({titulo:"Psicotécnicos · sesión",
     items:psicoProgresivo(null,10),modo:"inmediata",sesionBloque:true,sesionIdx:4});
 }
+/* Dónde fallas en tres bloques, como las capturas de Tafa (29/12/2026):
+   solo lee S.respuestas, no cambia cómo se cuentan los resultados.
+   A mejorar / Mis mejores piden al menos 5 respuestas en el tema para
+   no sacar porcentajes de una sola pregunta; sin eso se dice en pantalla. */
+function filaFallas(x,chip){
+  return '<div class="bloque"><div class="n">'+x.t.num+"</div><div style=\"flex:1;min-width:160px\">"+
+    "<b>"+esc(x.t.label)+"</b> "+chip+"<br>"+esc(x.t.title)+"<br>"+
+    '<span class="muted">'+x.st.ok+" aciertos · "+x.st.ko+" fallos · "+
+    x.st.total+" respuestas</span></div>"+
+    '<button class="btn soft" data-leer="'+x.t.num+'" type="button">Leer</button>'+
+    '<button class="btn soft" data-test10="'+x.t.num+'" type="button">Test de 10</button></div>';
+}
 function dondeFallasHtml(resumen){
-  var filas=DATA.temas.map(function(t){return{t:t,st:statsTema(t.num)}})
-    .filter(function(x){return x.st.total>0})
-    .sort(function(a,b){return a.st.pct-b.st.pct});
-  var h='<section class="card"><h2>Dónde fallas</h2>';
-  if(!filas.length)h+='<p class="muted">Haz tu primer test y aquí verás qué temas te cuestan más.</p>';
-  else{
-    h+=(resumen?filas.slice(0,3):filas).map(function(x){
-      return '<div class="bloque"><div class="n">'+x.t.num+"</div><div style=\"flex:1\">"+
-        "<b>"+esc(x.t.label)+"</b> · "+esc(x.t.title)+"<br>"+
-        '<span class="muted">'+x.st.ok+" aciertos · "+x.st.ko+" fallos · "+x.st.pct+" %</span></div>"+
-        '<button class="btn soft" data-leer="'+x.t.num+'" type="button">Leer</button>'+
-        '<button class="btn soft" data-test10="'+x.t.num+'" type="button">Test de 10</button></div>'}).join("");
+  var filas=DATA.temas.map(function(t){return{t:t,st:statsTema(t.num)}});
+  var conDatos=filas.filter(function(x){return x.st.total>=5});
+  var mejorar=conDatos.filter(function(x){return x.st.ko>0})
+    .sort(function(a,b){return b.st.errPct-a.st.errPct||b.st.ko-a.st.ko||a.t.num-b.t.num}).slice(0,3);
+  var mejores=conDatos.filter(function(x){return x.st.ok>0})
+    .sort(function(a,b){return b.st.pct-a.st.pct||b.st.ok-a.st.ok||a.t.num-b.t.num}).slice(0,3);
+  var olvides=filas.filter(function(x){return x.st.total>0})
+    .sort(function(a,b){
+      if(!a.st.ultima&&b.st.ultima)return -1;
+      if(a.st.ultima&&!b.st.ultima)return 1;
+      return String(a.st.ultima).localeCompare(String(b.st.ultima))||a.t.num-b.t.num;
+    }).slice(0,3);
+  function bloque(titulo,lista,vacio,chipFn){
+    return '<div class="fallas-bloque"><h3>'+titulo+"</h3>"+
+      (lista.length?lista.map(function(x){return filaFallas(x,chipFn(x))}).join("")
+        :'<p class="muted">'+vacio+"</p>")+"</div>";
   }
+  var h='<section class="card"><h2>Dónde fallas</h2>'+
+    '<p class="muted">Con tus respuestas guardadas. A mejorar y Mis mejores salen '+
+    "cuando un tema lleva al menos 5 respuestas.</p>"+
+    '<div class="fallas-grid">';
+  h+=bloque("🔥 A mejorar",mejorar,
+    "Aún no hay datos suficientes: haz test de un tema (al menos 5 respuestas) y aquí saldrán los que más te cuestan.",
+    function(x){return '<span class="chip err">'+x.st.errPct+" % error</span>"});
+  h+=bloque("🔔 No te olvides",olvides,
+    "Aún no hay temas tocados: cuando hagas test, aquí saldrán los que llevas más tiempo sin tocar.",
+    function(x){var d=diasDesde(x.st.ultima);
+      return '<span class="chip amber">Repaso'+
+        (d===null?"":d===0?" · hoy":d===1?" · hace 1 día":" · hace "+d+" días")+"</span>"});
+  h+=bloque("🏆 Mis mejores",mejores,
+    "Aún no hay datos suficientes: haz test de un tema (al menos 5 respuestas) y aquí saldrán los que mejor llevas.",
+    function(x){return '<span class="chip ok">'+x.st.pct+" % acierto</span>"});
+  return h+"</div></section>";
+}
+function progresoTemasHtml(){
+  var filas=DATA.temas.map(function(t){return{t:t,st:statsTema(t.num)}});
+  var tocados=filas.filter(function(x){return x.st.total>0}).length;
+  var ok=filas.reduce(function(a,x){return a+x.st.ok},0);
+  var ko=filas.reduce(function(a,x){return a+x.st.ko},0);
+  var total=ok+ko;
+  var h='<section class="card"><h2>Progreso por tema</h2>'+
+    "<p><b>"+tocados+" de "+filas.length+" temas tocados</b> · "+
+    total+" preguntas con respuesta guardada"+
+    (total?" · <b>"+Math.round(ok*100/total)+" % de acierto total</b> ("+ok+" aciertos, "+ko+" fallos)":"")+
+    "</p>";
+  if(!total)h+='<p class="muted">Aún no hay respuestas guardadas: haz tu primer test y aquí verás el progreso tema a tema.</p>';
+  h+=filas.map(function(x){
+    var pct=x.st.pct===null?0:x.st.pct;
+    return '<div class="tema-progreso"><b>'+esc(x.t.label)+"</b> · "+esc(x.t.title)+"<br>"+
+      '<span class="muted">'+(x.st.total
+        ?x.st.pct+" % de acierto · "+x.st.ok+" aciertos · "+x.st.ko+" fallos · "+x.st.total+" respuestas"
+        :"Sin datos todavía")+"</span>"+
+      '<div class="bar"><i style="width:'+pct+'%"></i></div></div>'}).join("");
   return h+"</section>";
 }
 function bindDondeFallas(){
@@ -1618,6 +1688,7 @@ function estadisticasHtml(){
     '<section class="card"><h2>Tiempo</h2><p>Hoy: <b>'+fmtDur(tiempoHoy())+"</b><br>Semana: <b>"+
       fmtDur(tiempoSemana())+"</b></p></section></div>";
   h+=dondeFallasHtml(false);
+  h+=progresoTemasHtml();
   if(tests)h+='<section class="card"><h2>Últimos tests</h2>'+
     S.resultados.slice(-10).reverse().map(function(r){
       /* Notas viejas de simulacro (total 120, con reserva) quedan como
