@@ -496,7 +496,7 @@ return{montar:montarExamen,
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 "use strict";
-window.AULA_VERSION="202612290055";
+window.AULA_VERSION="202612290103";
 /* Aula Auxiliar AGE C2, construida desde cero el 28/12/2026.
    Contenido reutilizado de la copia anterior; código y estado nuevos.
    Un solo almacén saneado. Temario siempre pinta la lista primero.
@@ -976,9 +976,10 @@ function irAlBloque(s){
 }
 /* Dónde fallas en tres bloques, como las capturas de Tafa (29/12/2026):
    solo lee S.respuestas, no cambia cómo se cuentan los resultados.
-   A mejorar / Mis mejores están bloqueados hasta tener 10 preguntas
-   respondidas de un tema (pedido por Tafa 29/12/2026: nivel antes de
-   generar los test); en pantalla se dice cuánto falta por tema.
+   La sección entera está bloqueada hasta tener 10 preguntas respondidas
+   de cada uno de los 28 temas (corrección de Tafa 29/12/2026 01:02 CET:
+   no basta un tema, tienen que ser todos para desbloquear); mientras
+   tanto en pantalla se dice cuánto falta por tema.
    Orden de A mejorar (aprobado 29/12/2026): puntuación que combina
    precisión reciente (30 días), fallos recientes (14 días), días desde
    el último intento y volumen de preguntas respondidas. Solo cambia
@@ -1007,13 +1008,22 @@ function filaFallas(x,chip){
 }
 function dondeFallasHtml(resumen){
   var filas=DATA.temas.map(function(t){return{t:t,st:statsTema(t.num)}});
-  var conDatos=filas.filter(function(x){return x.st.total>=10});
-  var enCurso=filas.filter(function(x){return x.st.total>0&&x.st.total<10})
-    .sort(function(a,b){return b.st.total-a.st.total||a.t.num-b.t.num}).slice(0,3);
-  var notaBloqueo=enCurso.length
-    ?'<p class="muted">🔒 Bloqueados por volumen hasta 10 preguntas por tema: '+
-      enCurso.map(function(x){return esc(x.t.label)+" lleva "+x.st.total+"/10, faltan "+(10-x.st.total)}).join(" · ")+".</p>"
-    :"";
+  var incompletos=filas.filter(function(x){return x.st.total<10});
+  if(incompletos.length){
+    var completos=filas.length-incompletos.length;
+    var faltan=incompletos.reduce(function(a,x){return a+(10-x.st.total)},0);
+    return '<section class="card"><h2>Dónde fallas</h2>'+
+      '<p>🔒 <b>Bloqueado hasta tener 10 preguntas respondidas de cada uno de los '+
+      filas.length+" temas.</b></p>"+
+      '<p class="muted">Llevas '+completos+" de "+filas.length+
+      " temas completos · faltan "+faltan+" preguntas en total. "+
+      "Haz los test desde Test o desde la sesión; se desbloquea solo al completar todos los temas.</p>"+
+      "<p>"+incompletos.map(function(x){
+        return '<span class="chip amber">'+esc(x.t.label)+" · "+x.st.total+
+          "/10 · faltan "+(10-x.st.total)+"</span>"}).join("")+"</p></section>";
+  }
+  var conDatos=filas;
+  var notaBloqueo="";
   var mejorar=conDatos.filter(function(x){return x.st.ko>0})
     .map(function(x){x.score=puntuacionMejorar(x.t.num,x.st);return x})
     .sort(function(a,b){return b.score-a.score||b.st.errPct-a.st.errPct||b.st.ko-a.st.ko||a.t.num-b.t.num}).slice(0,3);
@@ -1035,16 +1045,15 @@ function dondeFallasHtml(resumen){
         "<li><b>Fallos recientes</b> (últimos 14 días).</li>"+
         "<li><b>Días desde el último intento</b>.</li>"+
         "<li><b>Volumen de preguntas respondidas</b>.</li></ul>"+
-        '<p class="muted">Un tema no entra hasta tener 10 preguntas respondidas. Solo cambia el orden de la lista; tus aciertos y fallos se cuentan igual que antes.</p></div>':"")+
+        '<p class="muted">Esta sección se desbloquea al tener 10 preguntas respondidas de cada uno de los 28 temas. Solo cambia el orden de la lista; tus aciertos y fallos se cuentan igual que antes.</p></div>':"")+
       (lista.length?lista.map(function(x){return filaFallas(x,chipFn(x))}).join("")
         :'<p class="muted">'+vacio+"</p>")+(extra||"")+"</div>";
   }
   var h='<section class="card"><h2>Dónde fallas</h2>'+
-    '<p class="muted">Con tus respuestas guardadas. A mejorar y Mis mejores están '+
-    "bloqueados hasta tener 10 preguntas respondidas de un tema.</p>"+
+    '<p class="muted">Con tus respuestas guardadas, con 10 preguntas respondidas de cada uno de los 28 temas.</p>'+
     '<div class="fallas-grid">';
   h+=bloque("🔥 A mejorar",mejorar,
-    "🔒 Bloqueado hasta tener 10 preguntas respondidas de un tema: haz el test de un tema y aquí saldrán los que más te cuestan.",
+    "Sin fallos guardados todavía.",
     function(x){return '<span class="chip err">'+x.st.errPct+" % error</span>"},true,notaBloqueo);
   h+=bloque("🔔 No te olvides",olvides,
     "Aún no hay temas tocados: cuando hagas test, aquí saldrán los que llevas más tiempo sin tocar.",
@@ -1052,7 +1061,7 @@ function dondeFallasHtml(resumen){
       return '<span class="chip amber">Repaso'+
         (d===null?"":d===0?" · hoy":d===1?" · hace 1 día":" · hace "+d+" días")+"</span>"});
   h+=bloque("🏆 Mis mejores",mejores,
-    "🔒 Bloqueado hasta tener 10 preguntas respondidas de un tema: haz el test de un tema y aquí saldrán los que mejor llevas.",
+    "Sin aciertos guardados todavía.",
     function(x){return '<span class="chip ok">'+x.st.pct+" % acierto</span>"},false,notaBloqueo);
   return h+"</div></section>";
 }
