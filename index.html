@@ -503,7 +503,7 @@ return{montar:montarExamen,
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 "use strict";
-window.AULA_VERSION="202612290153";
+window.AULA_VERSION="202612290156";
 /* Aula Auxiliar AGE C2, construida desde cero el 28/12/2026.
    Contenido reutilizado de la copia anterior; código y estado nuevos.
    Un solo almacén saneado. Temario siempre pinta la lista primero.
@@ -1489,11 +1489,23 @@ function testHtml(){
       "las 10 saldrán de A mejorar y las 15 de repaso de No te olvides.</p></section>";
   }else{
     var rt=recomendadoTemas(df);
-    h+='<section class="card"><h2>Test recomendado</h2>'+
-      "<p>🔥 <b>El tema que más fallas: "+esc(rt.mejora.t.label)+"</b> · 10 preguntas (el primero de A mejorar).<br>"+
-      "🔔 <b>Repaso: "+esc(rt.repaso.t.label)+"</b> · 15 preguntas (No te olvides). Conectado con Dónde fallas.</p>"+
-      '<div class="row"><button class="btn" id="recoInmediata" type="button">Corregir pregunta a pregunta</button>'+
-      '<button class="btn ghost" id="recoFinal" type="button">Corregir al final</button></div></section>';
+    /* Formato de la captura de Tafa (29/12/2026): Temas 2 temas, el que
+       más falla y uno de repaso, 25 preguntas, 25 minutos, Empezar. */
+    h+='<section class="card"><h2>⚡ Test recomendado</h2>'+
+      '<div class="bloque"><div style="flex:1"><b>📚 Temas</b></div>'+
+      '<span class="chip">2 temas</span></div>'+
+      '<p>🎯 <b>'+esc(rt.mejora.t.label.toUpperCase())+" - "+esc(rt.mejora.t.title)+"</b>"+
+      ' <span class="chip err">El que más fallas · 10 preguntas</span><br>'+
+      '🔁 <b>'+esc(rt.repaso.t.label.toUpperCase())+" - "+esc(rt.repaso.t.title)+"</b>"+
+      ' <span class="chip amber">Repaso · 15 preguntas</span></p>'+
+      '<div class="bloque"><div style="flex:1"><b>Nº de preguntas</b></div>'+
+      '<span class="chip">25 preguntas</span></div>'+
+      '<div class="bloque"><div style="flex:1"><b>⏱ Tiempo</b></div>'+
+      '<span class="chip">25 minutos</span></div>'+
+      '<label>Corrección</label><select id="recoModo">'+
+      '<option value="inmediata">Pregunta a pregunta</option><option value="final">Al final</option></select>'+
+      '<button class="btn" id="recoEmpezar" type="button" style="width:100%">Empezar</button>'+
+      '<p class="muted">Conectado con Dónde fallas: A mejorar y No te olvides.</p></section>';
   }
   h+='<section class="card"><h2>Repaso de fallos</h2><p>'+
     (f?f+" preguntas pendientes de repasar.":"No tienes fallos pendientes.")+"</p>"+
@@ -1544,10 +1556,8 @@ function recomendado(){
 }
 function bindTest(){
   var b;
-  if(b=$("#recoInmediata"))b.onclick=function(){empezarQuiz({titulo:"Test recomendado 10 + 15",
-    items:recomendado(),modo:"inmediata"})};
-  if(b=$("#recoFinal"))b.onclick=function(){empezarQuiz({titulo:"Test recomendado 10 + 15",
-    items:recomendado(),modo:"final"})};
+  if(b=$("#recoEmpezar"))b.onclick=function(){empezarQuiz({titulo:"Test recomendado 10 + 15",
+    items:recomendado(),modo:$("#recoModo").value,minutos:25})};
   if(b=$("#repasoBtn"))b.onclick=function(){empezarQuiz({titulo:"Repaso de fallos",
     items:shuffle(fallosPendientes()).slice(0,20),modo:"inmediata"})};
   if(b=$("#psicoBtn"))b.onclick=function(){
