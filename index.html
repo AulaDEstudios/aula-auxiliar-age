@@ -48,6 +48,13 @@ header.top{position:sticky;top:0;z-index:30;background:#fff;border-bottom:1px so
 .chip.amber{background:var(--amber-soft);color:#7a4a08}
 .chip.err{background:var(--red-soft);color:#8f1d1d}
 .chip.ok{background:var(--green-soft);color:#0f6b43}
+details.fallas-details summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px}
+details.fallas-details summary::-webkit-details-marker{display:none}
+.fallas-titulo{font-family:Archivo,system-ui,sans-serif;font-size:20px;font-weight:800;flex:none}
+.fallas-resumen{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted);font-weight:600;font-size:14px}
+.fallas-flecha{color:var(--teal-dark);font-weight:800;flex:none;transition:transform .15s}
+details.fallas-details[open] .fallas-flecha{transform:rotate(90deg)}
+.fallas-cuerpo{margin-top:10px}
 .fallas-grid{display:grid;gap:12px}
 @media(min-width:760px){.fallas-grid{grid-template-columns:repeat(3,1fr)}}
 .fallas-bloque{border:1px solid var(--line);border-radius:14px;padding:12px;background:var(--surface2)}
@@ -496,7 +503,7 @@ return{montar:montarExamen,
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 "use strict";
-window.AULA_VERSION="202612290103";
+window.AULA_VERSION="202612290134";
 /* Aula Auxiliar AGE C2, construida desde cero el 28/12/2026.
    Contenido reutilizado de la copia anterior; código y estado nuevos.
    Un solo almacén saneado. Temario siempre pinta la lista primero.
@@ -1006,13 +1013,23 @@ function filaFallas(x,chip){
     '<button class="btn soft" data-leer="'+x.t.num+'" type="button">Leer</button>'+
     '<button class="btn soft" data-test10="'+x.t.num+'" type="button">Test de 10</button></div>';
 }
+/* Minimizable como Tu día (29/12/2026): cerrada por defecto con resumen
+   en una línea; se abre al tocar la cabecera. */
+function dondeFallasCard(resumenLinea,cuerpo){
+  return '<section class="card"><details class="fallas-details"><summary>'+
+    '<span class="fallas-titulo">Dónde fallas</span>'+
+    '<span class="fallas-resumen">'+resumenLinea+'</span>'+
+    '<span class="fallas-flecha" aria-hidden="true">▸</span></summary>'+
+    '<div class="fallas-cuerpo">'+cuerpo+"</div></details></section>";
+}
 function dondeFallasHtml(resumen){
   var filas=DATA.temas.map(function(t){return{t:t,st:statsTema(t.num)}});
   var incompletos=filas.filter(function(x){return x.st.total<10});
   if(incompletos.length){
     var completos=filas.length-incompletos.length;
     var faltan=incompletos.reduce(function(a,x){return a+(10-x.st.total)},0);
-    return '<section class="card"><h2>Dónde fallas</h2>'+
+    return dondeFallasCard("🔒 "+completos+"/"+filas.length+
+      " temas · faltan "+faltan+" preguntas",
       '<p>🔒 <b>Bloqueado hasta tener 10 preguntas respondidas de cada uno de los '+
       filas.length+" temas.</b></p>"+
       '<p class="muted">Llevas '+completos+" de "+filas.length+
@@ -1020,7 +1037,7 @@ function dondeFallasHtml(resumen){
       "Haz los test desde Test o desde la sesión; se desbloquea solo al completar todos los temas.</p>"+
       "<p>"+incompletos.map(function(x){
         return '<span class="chip amber">'+esc(x.t.label)+" · "+x.st.total+
-          "/10 · faltan "+(10-x.st.total)+"</span>"}).join("")+"</p></section>";
+          "/10 · faltan "+(10-x.st.total)+"</span>"}).join("")+"</p>");
   }
   var conDatos=filas;
   var notaBloqueo="";
@@ -1049,8 +1066,7 @@ function dondeFallasHtml(resumen){
       (lista.length?lista.map(function(x){return filaFallas(x,chipFn(x))}).join("")
         :'<p class="muted">'+vacio+"</p>")+(extra||"")+"</div>";
   }
-  var h='<section class="card"><h2>Dónde fallas</h2>'+
-    '<p class="muted">Con tus respuestas guardadas, con 10 preguntas respondidas de cada uno de los 28 temas.</p>'+
+  var h='<p class="muted">Con tus respuestas guardadas, con 10 preguntas respondidas de cada uno de los 28 temas.</p>'+
     '<div class="fallas-grid">';
   h+=bloque("🔥 A mejorar",mejorar,
     "Sin fallos guardados todavía.",
@@ -1063,7 +1079,10 @@ function dondeFallasHtml(resumen){
   h+=bloque("🏆 Mis mejores",mejores,
     "Sin aciertos guardados todavía.",
     function(x){return '<span class="chip ok">'+x.st.pct+" % acierto</span>"},false,notaBloqueo);
-  return h+"</div></section>";
+  return dondeFallasCard(mejorar.length
+    ?"🔥 "+esc(mejorar[0].t.label)+" · "+mejorar[0].st.errPct+" % error"
+    :"🏆 "+(mejores.length?esc(mejores[0].t.label)+" · "+mejores[0].st.pct+" % acierto":"Sin fallos"),
+    h+"</div>");
 }
 function progresoTemasHtml(){
   var filas=DATA.temas.map(function(t){return{t:t,st:statsTema(t.num)}});
