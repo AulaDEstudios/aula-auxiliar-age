@@ -30,6 +30,8 @@ header.top{position:sticky;top:0;z-index:30;background:#fff;border-bottom:1px so
 .iconbtn{width:42px;height:42px;border-radius:50%;border:1px solid var(--line);background:#fff;color:var(--blue);font-size:20px;flex:none}
 .volver-bar{position:sticky;top:64px;z-index:25;margin:12px 0 0}
 .volver-bar .btn{padding:10px 18px;box-shadow:var(--shadow)}
+.volver-bar.estatica{position:static}
+.captura-prev img{max-width:180px;max-height:180px;border-radius:12px;border:1px solid var(--line);display:block;margin:8px 0}
 .banner{background:linear-gradient(135deg,#0b3b4d,#0d7377);color:#fff;border-radius:20px;padding:20px;margin:16px 0}
 .banner small{letter-spacing:.12em;font-weight:700;opacity:.85}
 .banner h1{font-size:28px;margin:4px 0}.banner p{margin:0;opacity:.92}
@@ -503,7 +505,7 @@ return{montar:montarExamen,
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 "use strict";
-window.AULA_VERSION="202612290156";
+window.AULA_VERSION="202612291810";
 /* Aula Auxiliar AGE C2, construida desde cero el 28/12/2026.
    Contenido reutilizado de la copia anterior; código y estado nuevos.
    Un solo almacén saneado. Temario siempre pinta la lista primero.
@@ -789,8 +791,8 @@ function volverAtras(){
   else{vista="inicio";lectorTema=null}
   render();
 }
-function volverBarHtml(id,texto){
-  return '<p class="volver-bar"><button class="btn ghost" id="'+id+
+function volverBarHtml(id,texto,estatica){
+  return '<p class="volver-bar'+(estatica?" estatica":"")+'"><button class="btn ghost" id="'+id+
     '" type="button">← '+texto+"</button></p>";
 }
 function bindVolver(id){
@@ -808,7 +810,7 @@ function render(){
   var app=$("#app");
   if(quiz){app.innerHTML=quizHtml();bindQuiz();return}
   var barra=vista!=="inicio"&&!(vista==="temario"&&lectorTema)
-    ?volverBarHtml("volverBtn","Volver"):"";
+    ?volverBarHtml("volverBtn","Volver",vista==="ayuda"):"";
   if(vista==="inicio")app.innerHTML=inicioHtml(),bindInicio();
   else if(vista==="test")app.innerHTML=barra+testHtml(),bindTest();
   else if(vista==="simulacros")app.innerHTML=barra+simulacrosHtml(),bindSimulacros();
@@ -1829,34 +1831,83 @@ function enviarDirecto(asunto,cuerpo){
   return fetch("https://formsubmit.co/ajax/"+CONTACTO,{method:"POST",
     headers:{"Content-Type":"application/json","Accept":"application/json"},
     body:JSON.stringify({asunto:asunto,mensaje:cuerpo,_subject:asunto})})
-    .then(function(r){if(!r.ok)throw new Error("envio");return r.json()});
+    .then(function(r){return r.text().then(function(txt){
+      var j=null;try{j=JSON.parse(txt)}catch(e){}
+      if(!r.ok||(j&&(j.success===false||j.success==="false")))
+        throw new Error("HTTP "+r.status+(j&&j.message?": "+j.message:
+          txt?": "+txt.slice(0,160):""));
+      return j})});
 }
 function ayudaHtml(){
+  var enviado=/[?&]ticket=enviado/.test(location.search);
   return '<div class="banner"><small>AYUDA</small><h1>Ayuda</h1>'+
     "<p>Quejas o sugerencias: "+CONTACTO+"</p></div>"+
     '<section class="card"><h2>Enviar un ticket</h2>'+
-    '<label>Asunto</label><input id="tAsunto" type="text">'+
-    '<label>Categoría</label><select id="tCat"><option>Fallo</option><option>Sugerencia</option>'+
+    '<form id="tForm" method="POST" enctype="multipart/form-data" '+
+    'action="https://formsubmit.co/'+CONTACTO+'">'+
+    '<input type="hidden" name="_subject" id="tSubject" value="">'+
+    '<input type="hidden" name="_next" value="https://auladestudios.github.io/aula-auxiliar-age/?ticket=enviado">'+
+    '<input type="hidden" name="_captcha" value="false">'+
+    '<label>Asunto</label><input id="tAsunto" name="asunto" type="text">'+
+    '<label>Categoría</label><select id="tCat" name="categoria"><option>Fallo</option><option>Sugerencia</option>'+
     "<option>Cuenta</option><option>Otra</option></select>"+
-    '<label>Mensaje</label><textarea id="tMsg" rows="5"></textarea>'+
+    '<label>Mensaje</label><textarea id="tMsg" name="mensaje" rows="5"></textarea>'+
+    '<label>Captura (opcional, una imagen, máximo 10 MB)</label><br>'+
+    '<button class="btn soft" id="tCapturaBtn" type="button">Añadir captura</button>'+
+    '<input id="tCaptura" name="attachment" type="file" accept="image/*" style="display:none">'+
+    '<div class="captura-prev" id="tCapturaPrev"></div>'+
+    '<p class="muted">Con captura, al enviar sale un momento de la página y vuelve sola a Ayuda.</p>'+
     '<button class="btn" id="tEnviar" type="button">Enviar ticket</button>'+
-    '<p id="tEstado"></p></section>'+
+    '<p id="tEstado">'+(enviado?'<span class="okmsg">Ticket con captura enviado a '+CONTACTO+".</span>":"")+"</p></form></section>"+
     (S.tickets.length?'<section class="card"><h2>Mis tickets</h2>'+
       S.tickets.slice().reverse().map(function(t){
         return "<p><b>"+esc(t.asunto)+"</b> · "+esc(t.fecha)+"</p>"}).join("")+"</section>":"")+
     pie();
 }
 function bindAyuda(){
+  var inp=$("#tCaptura"),prev=$("#tCapturaPrev"),est=$("#tEstado");
+  $("#tCapturaBtn").onclick=function(){inp.click()};
+  inp.onchange=function(){
+    var f=inp.files&&inp.files[0];
+    prev.innerHTML="";
+    if(!f)return;
+    if(f.type&&f.type.indexOf("image/")!==0){
+      est.innerHTML='<span class="err">La captura tiene que ser una imagen.</span>';
+      inp.value="";return}
+    if(f.size>10*1024*1024){
+      est.innerHTML='<span class="err">La captura pasa de 10 MB ('+
+        (f.size/1048576).toFixed(1).replace(".",",")+' MB). Elige otra más pequeña.</span>';
+      inp.value="";return}
+    est.innerHTML="";
+    var img=document.createElement("img");img.alt="Captura adjunta";
+    if(window.URL&&URL.createObjectURL)img.src=URL.createObjectURL(f);
+    else{var rd=new FileReader();rd.onload=function(){img.src=rd.result};rd.readAsDataURL(f)}
+    prev.appendChild(img);
+    var nom=document.createElement("p");nom.textContent=f.name;prev.appendChild(nom);
+    var quitar=document.createElement("button");
+    quitar.className="btn soft";quitar.type="button";quitar.id="tCapturaQuitar";
+    quitar.textContent="Quitar captura";
+    quitar.onclick=function(){inp.value="";prev.innerHTML=""};
+    prev.appendChild(quitar);
+  };
   $("#tEnviar").onclick=function(){
     var asunto=$("#tAsunto").value.trim(),msg=$("#tMsg").value.trim(),cat=$("#tCat").value;
-    var est=$("#tEstado");
+    var f=inp.files&&inp.files[0];
     if(!asunto||!msg){est.innerHTML='<span class="err">Escribe asunto y mensaje.</span>';return}
+    if(f){
+      $("#tSubject").value="[Aula Auxiliar AGE] "+cat+": "+asunto;
+      S.tickets.push({asunto:asunto,fecha:hoy()});guardar();
+      est.textContent="Enviando ticket con captura…";
+      $("#tForm").submit();
+      return;
+    }
     est.textContent="Enviando…";
     enviarDirecto("[Aula Auxiliar AGE] "+cat+": "+asunto,msg).then(function(){
       S.tickets.push({asunto:asunto,fecha:hoy()});guardar();
       est.innerHTML='<span class="okmsg">Ticket enviado a '+CONTACTO+".</span>";
-    }).catch(function(){
-      est.innerHTML='<span class="err">El envío directo falló.</span> '+
+    }).catch(function(e){
+      est.innerHTML='<span class="err">El envío directo falló: '+
+        esc(e&&e.message?e.message:String(e))+'.</span> '+
         '<a href="mailto:'+CONTACTO+"?subject="+encodeURIComponent(asunto)+
         "&body="+encodeURIComponent(msg)+'">Enviarlo con tu correo</a>';
     });
@@ -2026,6 +2077,7 @@ $("#syncBtn").onclick=function(){
   if(fbUser)sincronizar();else abrirCuenta("Entra para sincronizar entre aparatos.");
 };
 asegurarSesion();
+if(/[?&]ticket=enviado/.test(location.search))vista="ayuda";
 render();
 pintarCuentaBtn();
 initFirebase();
