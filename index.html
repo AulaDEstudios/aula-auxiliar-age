@@ -505,7 +505,7 @@ return{montar:montarExamen,
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 "use strict";
-window.AULA_VERSION="202612301111";
+window.AULA_VERSION="202612301120";
 /* Aula Auxiliar AGE C2, construida desde cero el 28/12/2026.
    Contenido reutilizado de la copia anterior; código y estado nuevos.
    Un solo almacén saneado. Temario siempre pinta la lista primero.
@@ -526,7 +526,7 @@ function fmtClock(s){s=Math.max(0,Math.round(s));var h=Math.floor(s/3600),m=Math
 
 /* ---------- Estado: un almacén, saneado al cargar ---------- */
 function estadoVacio(){return{v:2,apodo:"",tiempo:{},resultados:[],respuestas:{},subrayados:{},
-  leidos:{},sesion:null,historialSesiones:[],enCurso:[],tickets:[]}}
+  leidos:{},sesion:null,historialSesiones:[],enCurso:[],enCursoBorrados:[],tickets:[]}}
 function esObj(x){return x&&typeof x==="object"&&!Array.isArray(x)}
 function sanear(x){
   var e=estadoVacio(); if(!esObj(x))return e;
@@ -534,7 +534,7 @@ function sanear(x){
   if(esObj(x.tiempo))Object.keys(x.tiempo).forEach(function(k){
     if(/^\d{4}-\d{2}-\d{2}$/.test(k)&&isFinite(x.tiempo[k])&&x.tiempo[k]>0)e.tiempo[k]=Math.min(x.tiempo[k],86400)});
   if(Array.isArray(x.resultados))e.resultados=x.resultados.filter(function(r){
-    return esObj(r)&&isFinite(r.id)&&isFinite(r.aciertos)&&isFinite(r.total)}).slice(-300);
+    return esObj(r)&&(isFinite(r.id)||typeof r.id==="string")&&isFinite(r.aciertos)&&isFinite(r.total)}).slice(-300);
   if(esObj(x.respuestas))Object.keys(x.respuestas).forEach(function(k){var r=x.respuestas[k];
     if(esObj(r)&&isFinite(r.tema))e.respuestas[k]={ok:!!r.ok,veces:Math.max(1,r.veces|0),tema:r.tema,fecha:String(r.fecha||"")}});
   if(esObj(x.subrayados))Object.keys(x.subrayados).forEach(function(k){
@@ -547,7 +547,11 @@ function sanear(x){
       estado:["propuesta","enCurso","terminada"].indexOf(x.sesion.estado)>=0?x.sesion.estado:"propuesta",
       motivo:typeof x.sesion.motivo==="string"?x.sesion.motivo.slice(0,120):""};
   if(Array.isArray(x.enCurso))e.enCurso=x.enCurso.filter(function(t){
-    return esObj(t)&&Array.isArray(t.items)&&t.items.length&&isFinite(t.id)}).slice(-10);
+    return esObj(t)&&Array.isArray(t.items)&&t.items.length&&(isFinite(t.id)||typeof t.id==="string")})
+    .map(function(t){if(!isFinite(t.actualizado))t.actualizado=0;return t})
+    .sort(function(a,b){return a.actualizado-b.actualizado}).slice(-10);
+  if(Array.isArray(x.enCursoBorrados))e.enCursoBorrados=x.enCursoBorrados.filter(function(t){
+    return esObj(t)&&(isFinite(t.id)||typeof t.id==="string")&&isFinite(t.actualizado)}).slice(-60);
   if(Array.isArray(x.tickets))e.tickets=x.tickets.filter(esObj).slice(-30);
   return e;
 }
@@ -555,7 +559,39 @@ var S;
 try{S=sanear(JSON.parse(localStorage.getItem(KEY)||"null"))}catch(err){S=estadoVacio()}
 function guardar(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(err){}}
 var uidSeq=0;
-function uid(){return Date.now()*1000+(uidSeq=(uidSeq+1)%1000)}
+function uid(){return Date.now().toString(36)+"-"+(++uidSeq).toString(36)+"-"+Math.random().toString(36).slice(2,10)}
+/* Test a medias entre aparatos: cada uno con id único y fecha de
+   actualización; al descartar/entregar queda marca de borrado para que
+   la copia vieja del otro aparato no lo resucite. En conflicto gana
+   el más reciente. */
+function marcarBorradoEnCurso(id){
+  var ahora=Date.now();
+  S.enCursoBorrados=(S.enCursoBorrados||[]).filter(function(t){return String(t.id)!==String(id)});
+  S.enCursoBorrados.push({id:id,actualizado:ahora});
+  S.enCursoBorrados=S.enCursoBorrados.slice(-60);
+}
+function fusionarEnCurso(r){
+  var porId={},borr={};
+  (S.enCurso||[]).concat(r.enCurso||[]).forEach(function(t){
+    var k=String(t.id),prev=porId[k];
+    if(!prev||(t.actualizado||0)>=(prev.actualizado||0))porId[k]=t;
+  });
+  (S.enCursoBorrados||[]).concat(r.enCursoBorrados||[]).forEach(function(t){
+    var k=String(t.id),prev=borr[k];
+    if(!prev||t.actualizado>=prev.actualizado)borr[k]=t;
+  });
+  Object.keys(porId).forEach(function(k){
+    if(borr[k]&&borr[k].actualizado>=(porId[k].actualizado||0))delete porId[k];
+    else if(borr[k])delete borr[k];
+  });
+  var lista=Object.keys(porId).map(function(k){return porId[k]})
+    .sort(function(a,b){return (a.actualizado||0)-(b.actualizado||0)});
+  lista.slice(0,Math.max(0,lista.length-10)).forEach(function(t){
+    borr[String(t.id)]={id:t.id,actualizado:Date.now()}});
+  S.enCurso=lista.slice(-10);
+  S.enCursoBorrados=Object.keys(borr).map(function(k){return borr[k]})
+    .sort(function(a,b){return a.actualizado-b.actualizado}).slice(-60);
+}
 
 /* ---------- Contenido ---------- */
 function temaPorNum(n){return DATA.temas[n-1]}
@@ -1166,9 +1202,15 @@ function guardarEnCurso(){
   var copia={id:quiz.id,titulo:quiz.titulo,items:quiz.items,modo:quiz.modo,idx:quiz.idx,
     respuestas:quiz.respuestas,marcadas:quiz.marcadas,sesionBloque:quiz.sesionBloque,sesionIdx:quiz.sesionIdx,
     anadirTema:quiz.anadirTema,formula:quiz.formula,aviso:quiz.aviso,fecha:hoy(),
+    actualizado:Date.now(),pasoEj2:!!quiz.pasoEj2,
+    restanteSeg:quiz.limite?Math.max(0,Math.round((quiz.limite-Date.now())/1000)):0,
     simulacro:!!quiz.simulacro,mapaAbierto:!!quiz.mapaAbierto};
-  S.enCurso=S.enCurso.filter(function(t){return t.id!==quiz.id});
-  S.enCurso.push(copia);S.enCurso=S.enCurso.slice(-10);guardar();
+  S.enCurso=S.enCurso.filter(function(t){return String(t.id)!==String(quiz.id)});
+  S.enCursoBorrados=(S.enCursoBorrados||[]).filter(function(t){return String(t.id)!==String(quiz.id)});
+  S.enCurso.push(copia);
+  S.enCurso.sort(function(a,b){return (a.actualizado||0)-(b.actualizado||0)});
+  S.enCurso.slice(0,Math.max(0,S.enCurso.length-10)).forEach(function(t){marcarBorradoEnCurso(t.id)});
+  S.enCurso=S.enCurso.slice(-10);guardar();programarSync();
 }
 function esSim(q){return !!q.simulacro||q.items.length===120}
 /* Calificación como en la web antigua: directa = aciertos − errores/3;
@@ -1355,11 +1397,13 @@ function terminarQuiz(porTiempo){
   q.resultado={aciertos:ac,fallos:fa,blancos:bl,total:cuentan,nota:nota,porTiempo:!!porTiempo,
     ejercicios:ej,notaFinal:ev?ev.final:null,apto:ev?ev.apto:null,
     reserva:{aciertos:ra,fallos:rf,blancos:rb}};
+  if(!S.resultados.some(function(r){return String(r.id)===String(q.id)}))
   S.resultados.push({id:q.id,fecha:hoy(),titulo:q.titulo,aciertos:ac,fallos:fa,
     blancos:bl,total:cuentan,nota:Math.round(nota*100)/100,sinReserva:true,
     ejercicios:ej,notaFinal:ev?Math.round(ev.final*100)/100:null,apto:ev?ev.apto:null,
     reserva:{aciertos:ra,fallos:rf,blancos:rb}});
-  S.enCurso=S.enCurso.filter(function(t){return t.id!==q.id});
+  S.enCurso=S.enCurso.filter(function(t){return String(t.id)!==String(q.id)});
+  marcarBorradoEnCurso(q.id);
   /* Entregar el test de un bloque lo marca hecho en la sesión al momento.
      Antes había que pulsar además «Completar bloque» en el resultado y,
      si se volvía con Volver, el bloque no contaba. */
@@ -1370,7 +1414,7 @@ function terminarQuiz(porTiempo){
       S.sesion.estado="terminada";S.sesion.idx=BLOQUES.length-1;
     }else S.sesion.idx=q.sesionIdx+1;
   }
-  guardar();render();
+  guardar();render();sincronizar();
 }
 function fmtNota(n){return (Math.round(n*100)/100).toString().replace(".",",")}
 function resultadoHtml(){
@@ -1573,21 +1617,22 @@ function bindTest(){
         modo:$("#modoTema").value,anadirTema:n})}});
   Array.prototype.forEach.call(document.querySelectorAll("[data-seguir]"),function(x){
     x.onclick=function(){
-      var t=S.enCurso.filter(function(e){return e.id===+x.dataset.seguir})[0];
+      var t=S.enCurso.filter(function(e){return String(e.id)===x.dataset.seguir})[0];
       if(!t)return;
       pila.push(pantallaActual());
       quiz={id:t.id,titulo:t.titulo,items:t.items,modo:t.modo,idx:t.idx||0,
         respuestas:t.respuestas||{},marcadas:t.marcadas||{},fin:false,resultado:null,
-        limite:0,sesionBloque:!!t.sesionBloque,sesionIdx:(t.sesionIdx===undefined?null:t.sesionIdx),anadirTema:t.anadirTema||0,
+        limite:t.restanteSeg?Date.now()+t.restanteSeg*1000:0,sesionBloque:!!t.sesionBloque,sesionIdx:(t.sesionIdx===undefined?null:t.sesionIdx),anadirTema:t.anadirTema||0,
         formula:t.formula||null,aviso:t.aviso||"",
         simulacro:!!t.simulacro||t.items.length===120,
-        mapaAbierto:!!t.mapaAbierto,pasoEj2:false};
+        mapaAbierto:!!t.mapaAbierto,pasoEj2:!!t.pasoEj2};
       render();
     }});
   Array.prototype.forEach.call(document.querySelectorAll("[data-descartar]"),function(x){
     x.onclick=function(){
-      S.enCurso=S.enCurso.filter(function(e){return e.id!==+x.dataset.descartar});
-      guardar();render();
+      S.enCurso=S.enCurso.filter(function(e){return String(e.id)!==x.dataset.descartar});
+      marcarBorradoEnCurso(x.dataset.descartar);
+      guardar();render();sincronizar();
     }});
 }
 
@@ -2063,7 +2108,13 @@ function fusionar(remoto){
   Object.keys(r.leidos).forEach(function(k){S.leidos[k]=1});
   if(r.historialSesiones.length>S.historialSesiones.length)
     S.historialSesiones=r.historialSesiones;
+  fusionarEnCurso(r);
   guardar();
+}
+var syncTimer=null;
+function programarSync(){
+  if(!fbUser||!fbDb)return;
+  clearTimeout(syncTimer);syncTimer=setTimeout(sincronizar,2500);
 }
 function sincronizar(){
   if(!fbUser||!fbDb)return;
@@ -2071,7 +2122,7 @@ function sincronizar(){
   ref.get().then(function(doc){
     if(doc.exists&&doc.data()&&doc.data().progreso)fusionar(doc.data().progreso);
     return ref.set({progreso:S,actualizado:new Date().toISOString()});
-  }).then(function(){if(!ayudaEnCurso())render()}).catch(function(){});
+  }).then(function(){if(!ayudaEnCurso()&&!(quiz&&!quiz.fin))render()}).catch(function(){});
 }
 function initFirebase(){
   if(!window.firebase)return;
