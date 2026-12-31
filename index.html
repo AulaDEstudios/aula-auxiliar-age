@@ -505,7 +505,7 @@ return{montar:montarExamen,
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 "use strict";
-window.AULA_VERSION="202612311817";
+window.AULA_VERSION="202612311845";
 /* Aula Auxiliar AGE C2, construida desde cero el 28/12/2026.
    Contenido reutilizado de la copia anterior; código y estado nuevos.
    Un solo almacén saneado. Temario siempre pinta la lista primero.
@@ -545,7 +545,8 @@ function sanear(x){
   if(esObj(x.sesion)&&isFinite(x.sesion.tema)&&typeof x.sesion.fecha==="string")
     e.sesion={fecha:x.sesion.fecha,tema:x.sesion.tema,idx:Math.max(0,Math.min(5,x.sesion.idx|0)),
       estado:["propuesta","enCurso","terminada"].indexOf(x.sesion.estado)>=0?x.sesion.estado:"propuesta",
-      motivo:typeof x.sesion.motivo==="string"?x.sesion.motivo.slice(0,120):""};
+      motivo:typeof x.sesion.motivo==="string"?x.sesion.motivo.slice(0,120):"",
+      actualizado:isFinite(x.sesion.actualizado)?Math.max(0,x.sesion.actualizado):0};
   if(Array.isArray(x.enCurso))e.enCurso=x.enCurso.filter(function(t){
     return esObj(t)&&Array.isArray(t.items)&&t.items.length&&(isFinite(t.id)||typeof t.id==="string")})
     .map(function(t){if(!isFinite(t.actualizado))t.actualizado=0;return t})
@@ -558,6 +559,16 @@ function sanear(x){
 var S;
 try{S=sanear(JSON.parse(localStorage.getItem(KEY)||"null"))}catch(err){S=estadoVacio()}
 function guardar(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(err){}}
+/* Sesión entre aparatos: cada cambio lleva fecha de actualización y
+   sincroniza al momento. La propuesta automática al abrir lleva
+   actualizado 0: abrir la web en la tablet no debe pisar la sesión
+   en curso del teléfono (fallo 31/12/2026: Tema 6 en curso frente a
+   Tema 4 nueva, con el tiempo sí sincronizado). */
+function tocarSesion(){
+  if(S.sesion)S.sesion.actualizado=Date.now();
+  guardar();
+  if(typeof sincronizar==="function")sincronizar();
+}
 var uidSeq=0;
 function uid(){return Date.now().toString(36)+"-"+(++uidSeq).toString(36)+"-"+Math.random().toString(36).slice(2,10)}
 /* Test a medias entre aparatos: cada uno con id único y fecha de
@@ -570,11 +581,32 @@ function marcarBorradoEnCurso(id){
   S.enCursoBorrados.push({id:id,actualizado:ahora});
   S.enCursoBorrados=S.enCursoBorrados.slice(-60);
 }
+function mezclarEnCurso(a,b){
+  /* Mismo test en dos aparatos: se unen las respuestas (en la misma
+     pregunta gana la versión más reciente) y la posición es la de la
+     versión con más respondidas. Antes ganaba una versión entera y
+     una copia sin respuestas más reciente dejaba el test desde el
+     principio en el otro aparato (fallo 31/12/2026). */
+  var ganador=(b.actualizado||0)>=(a.actualizado||0)?b:a;
+  var otro=ganador===b?a:b;
+  var copia={};
+  Object.keys(ganador).forEach(function(k){copia[k]=ganador[k]});
+  copia.respuestas={};copia.marcadas={};
+  [otro,ganador].forEach(function(t){
+    Object.keys(t.respuestas||{}).forEach(function(k){copia.respuestas[k]=t.respuestas[k]});
+    Object.keys(t.marcadas||{}).forEach(function(k){copia.marcadas[k]=t.marcadas[k]});
+  });
+  var na=Object.keys(a.respuestas||{}).length,nb=Object.keys(b.respuestas||{}).length;
+  copia.idx=na>nb?(a.idx||0):nb>na?(b.idx||0):(ganador.idx||0);
+  if((otro.items||[]).length>(ganador.items||[]).length)copia.items=otro.items;
+  copia.actualizado=Math.max(a.actualizado||0,b.actualizado||0);
+  return copia;
+}
 function fusionarEnCurso(r){
   var porId={},borr={};
   (S.enCurso||[]).concat(r.enCurso||[]).forEach(function(t){
     var k=String(t.id),prev=porId[k];
-    if(!prev||(t.actualizado||0)>=(prev.actualizado||0))porId[k]=t;
+    porId[k]=prev?mezclarEnCurso(prev,t):t;
   });
   (S.enCursoBorrados||[]).concat(r.enCursoBorrados||[]).forEach(function(t){
     var k=String(t.id),prev=borr[k];
@@ -834,16 +866,20 @@ function navegar(v,lector){
   vista=v;lectorTema=lector||null;render();
 }
 function ir(v){
+  var aMedias=quiz&&!quiz.fin;
   if(quiz){guardarEnCurso();quiz=null}
   navegar(v,null);
+  if(aMedias&&typeof sincronizar==="function")sincronizar();
 }
 function volverAtras(){
-  if(quiz&&!quiz.fin)guardarEnCurso();
+  var aMedias=quiz&&!quiz.fin;
+  if(aMedias)guardarEnCurso();
   quiz=null;
   var anterior=pila.pop();
   if(anterior){vista=anterior.vista;lectorTema=anterior.lectorTema}
   else{vista="inicio";lectorTema=null}
   render();
+  if(aMedias&&typeof sincronizar==="function")sincronizar();
 }
 function volverBarHtml(id,texto,estatica){
   return '<p class="volver-bar'+(estatica?" estatica":"")+'"><button class="btn ghost" id="'+id+
@@ -946,27 +982,27 @@ function asegurarSesion(){
     if(S.sesion&&S.sesion.fecha!==hoy()&&S.sesion.estado!=="terminada")
       S.historialSesiones.push({fecha:S.sesion.fecha,tema:S.sesion.tema,caducada:true});
     var p=proponerTema();
-    S.sesion={fecha:hoy(),tema:p.tema,idx:0,estado:"propuesta",motivo:p.motivo};
+    S.sesion={fecha:hoy(),tema:p.tema,idx:0,estado:"propuesta",motivo:p.motivo,actualizado:0};
     guardar();
   }
   return S.sesion;
 }
 function sesionNueva(){
   var p=proponerTema();
-  S.sesion={fecha:hoy(),tema:p.tema,idx:0,estado:"propuesta",motivo:p.motivo};
-  guardar();render();
+  S.sesion={fecha:hoy(),tema:p.tema,idx:0,estado:"propuesta",motivo:p.motivo,actualizado:0};
+  tocarSesion();render();
 }
 function terminarSesion(){
   if(S.sesion&&S.sesion.estado!=="terminada"){
     S.historialSesiones.push({fecha:hoy(),tema:S.sesion.tema});
-    S.sesion.estado="terminada";guardar();
+    S.sesion.estado="terminada";tocarSesion();
   }
   render();
 }
 function avanzarBloque(){
   var s=asegurarSesion();
   if(s.idx>=BLOQUES.length-1){terminarSesion();return}
-  s.idx++;s.estado="enCurso";guardar();render();
+  s.idx++;s.estado="enCurso";tocarSesion();render();
 }
 
 /* ---------- Inicio / Tu día ---------- */
@@ -1017,7 +1053,7 @@ function bindInicio(){
   var s=asegurarSesion();
   var b;
   if(b=$("#sesionNuevaBtn"))b.onclick=sesionNueva;
-  if(b=$("#sesionEmpezar"))b.onclick=function(){s.estado="enCurso";guardar();render()};
+  if(b=$("#sesionEmpezar"))b.onclick=function(){s.estado="enCurso";tocarSesion();render()};
   if(b=$("#sesionTerminar"))b.onclick=terminarSesion;
   if(b=$("#bloqueHecho"))b.onclick=avanzarBloque;
   if(b=$("#bloqueIr"))b.onclick=function(){irAlBloque(s)};
@@ -1218,7 +1254,9 @@ function empezarQuiz(cfg){
 function guardarEnCurso(){
   if(!quiz||quiz.fin)return;
   var copia={id:quiz.id,titulo:quiz.titulo,items:quiz.items,modo:quiz.modo,idx:quiz.idx,
-    respuestas:quiz.respuestas,marcadas:quiz.marcadas,sesionBloque:quiz.sesionBloque,sesionIdx:quiz.sesionIdx,
+    respuestas:JSON.parse(JSON.stringify(quiz.respuestas)),
+    marcadas:JSON.parse(JSON.stringify(quiz.marcadas)),
+    sesionBloque:quiz.sesionBloque,sesionIdx:quiz.sesionIdx,
     anadirTema:quiz.anadirTema,formula:quiz.formula,aviso:quiz.aviso,fecha:hoy(),
     actualizado:Date.now(),pasoEj2:!!quiz.pasoEj2,
     restanteSeg:quiz.limite?Math.max(0,Math.round((quiz.limite-Date.now())/1000)):0,
@@ -1431,6 +1469,7 @@ function terminarQuiz(porTiempo){
       S.historialSesiones.push({fecha:hoy(),tema:S.sesion.tema});
       S.sesion.estado="terminada";S.sesion.idx=BLOQUES.length-1;
     }else S.sesion.idx=q.sesionIdx+1;
+    S.sesion.actualizado=Date.now();
   }
   guardar();render();sincronizar();
 }
@@ -1679,16 +1718,20 @@ function bindTest(){
         modo:$("#modoTema").value,anadirTema:n})}});
   Array.prototype.forEach.call(document.querySelectorAll("[data-seguir]"),function(x){
     x.onclick=function(){
+      var abrir=function(){
       var t=S.enCurso.filter(function(e){return String(e.id)===x.dataset.seguir})[0];
-      if(!t)return;
+      if(!t){render();return}
       pila.push(pantallaActual());
       quiz={id:t.id,titulo:t.titulo,items:t.items,modo:t.modo,idx:t.idx||0,
-        respuestas:t.respuestas||{},marcadas:t.marcadas||{},fin:false,resultado:null,
+        respuestas:JSON.parse(JSON.stringify(t.respuestas||{})),
+        marcadas:JSON.parse(JSON.stringify(t.marcadas||{})),fin:false,resultado:null,
         limite:t.restanteSeg?Date.now()+t.restanteSeg*1000:0,sesionBloque:!!t.sesionBloque,sesionIdx:(t.sesionIdx===undefined?null:t.sesionIdx),anadirTema:t.anadirTema||0,
         formula:t.formula||null,aviso:t.aviso||"",
         simulacro:!!t.simulacro||t.items.length===120,
         mapaAbierto:!!t.mapaAbierto,pasoEj2:!!t.pasoEj2};
       render();
+      };
+      if(fbUser&&fbDb)sincronizar().then(abrir);else abrir();
     }});
   Array.prototype.forEach.call(document.querySelectorAll("[data-descartar]"),function(x){
     x.onclick=function(){
@@ -2158,6 +2201,20 @@ function abrirCuenta(msg){
 function pintarCuentaBtn(){
   $("#cuentaBtn").textContent=fbUser?(S.apodo||fbUser.email):"Cuenta · Entrar";
 }
+function fusionarSesion(r){
+  var a=S.sesion,b=r.sesion;
+  if(!b)return;
+  if(!a){S.sesion=b;return}
+  if(a.fecha!==b.fecha){if(b.fecha>a.fecha)S.sesion=b;return}
+  var ua=a.actualizado||0,ub=b.actualizado||0;
+  if(ua!==ub){if(ub>ua)S.sesion=b;return}
+  /* Sin fechas (sesiones de antes de este arreglo): en curso gana a
+     propuesta automática y terminada gana a en curso. */
+  var rango={propuesta:0,enCurso:1,terminada:2};
+  if(rango[b.estado]!==rango[a.estado]){
+    if(rango[b.estado]>rango[a.estado])S.sesion=b;return}
+  if(b.idx>a.idx)S.sesion=b;
+}
 function fusionar(remoto){
   var r=sanear(remoto);
   Object.keys(r.tiempo).forEach(function(k){
@@ -2168,23 +2225,43 @@ function fusionar(remoto){
     if(!S.respuestas[k]||(r.respuestas[k].fecha>S.respuestas[k].fecha))
       S.respuestas[k]=r.respuestas[k]});
   Object.keys(r.leidos).forEach(function(k){S.leidos[k]=1});
-  if(r.historialSesiones.length>S.historialSesiones.length)
-    S.historialSesiones=r.historialSesiones;
+  var hist={},listaHist=[];
+  S.historialSesiones.concat(r.historialSesiones).forEach(function(h){
+    var k=(h.fecha||"")+"|"+h.tema+"|"+(h.caducada?1:0);
+    if(!hist[k]){hist[k]=1;listaHist.push(h)}});
+  S.historialSesiones=listaHist.slice(-60);
+  fusionarSesion(r);
   fusionarEnCurso(r);
   guardar();
 }
-var syncTimer=null;
+var syncTimer=null,syncEnCurso=false,syncPendiente=false,syncEspera=[];
 function programarSync(){
   if(!fbUser||!fbDb)return;
-  clearTimeout(syncTimer);syncTimer=setTimeout(sincronizar,2500);
+  clearTimeout(syncTimer);syncTimer=setTimeout(sincronizar,700);
 }
 function sincronizar(){
-  if(!fbUser||!fbDb)return;
+  if(!fbUser||!fbDb)return Promise.resolve();
+  if(syncEnCurso){
+    syncPendiente=true;
+    return new Promise(function(res){syncEspera.push(res)});
+  }
+  syncEnCurso=true;
   var ref=fbDb.collection("usuarios").doc(fbUser.uid).collection("apps").doc("aula-age");
-  ref.get().then(function(doc){
+  return ref.get().then(function(doc){
     if(doc.exists&&doc.data()&&doc.data().progreso)fusionar(doc.data().progreso);
     return ref.set({progreso:S,actualizado:new Date().toISOString()});
-  }).then(function(){if(!ayudaEnCurso()&&!(quiz&&!quiz.fin))render()}).catch(function(){});
+  }).then(function(){if(!ayudaEnCurso()&&!(quiz&&!quiz.fin))render()})
+  .catch(function(){})
+  .then(function(){
+    syncEnCurso=false;
+    var espera=syncEspera;syncEspera=[];
+    if(syncPendiente){
+      syncPendiente=false;
+      return sincronizar().then(function(){
+        espera.forEach(function(res){res()})});
+    }
+    espera.forEach(function(res){res()});
+  });
 }
 function initFirebase(){
   if(!window.firebase)return;
