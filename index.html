@@ -505,7 +505,7 @@ return{montar:montarExamen,
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 "use strict";
-window.AULA_VERSION="202612301120";
+window.AULA_VERSION="202612311400";
 /* Aula Auxiliar AGE C2, construida desde cero el 28/12/2026.
    Contenido reutilizado de la copia anterior; código y estado nuevos.
    Un solo almacén saneado. Temario siempre pinta la lista primero.
@@ -603,6 +603,12 @@ function tablaHtml(tb){var h='<table class="tabla"><caption><b>'+esc(tb.title||"
   return h+"</table>"}
 function bancoTema(n){var t=temaPorNum(n);return t.preguntas.map(function(q){return itemTema(t,q)})}
 function bancoTodo(){var a=[];DATA.temas.forEach(function(t){a=a.concat(bancoTema(t.num))});return a}
+/* Refuerzo Constitución estructura/articulado (extra29, tema 29):
+   fuera de Dónde fallas, recomendado y simulacro (28 temas);
+   sus fallos sí entran en el repaso de fallos. */
+function bancoExtra(){return (DATA.extra29||[]).map(function(q){
+  return{id:"x29-"+q[0],q:q[1],o:q[2],c:q[3],e:q[4],hint:q[5]||"",
+    tema:29,temaLabel:"Constitución · estructura y articulado"}})}
 function psicoScore(tipo,q){
   var s=0;
   if(tipo==="ecuaciones"){
@@ -797,7 +803,7 @@ function diasDesde(fecha){
 }
 function fallosPendientes(){
   var ids=Object.keys(S.respuestas).filter(function(k){return !S.respuestas[k].ok});
-  var banco={};bancoTodo().forEach(function(it){banco[it.id]=it});
+  var banco={};bancoTodo().concat(bancoExtra()).forEach(function(it){banco[it.id]=it});
   return ids.map(function(k){return banco[k]}).filter(Boolean);
 }
 
@@ -1564,6 +1570,15 @@ function testHtml(){
     '<label>Número de preguntas</label><select id="psicoNum">'+
     "<option>10</option><option>20</option><option>30</option></select>"+
     '<button class="btn" id="psicoBtn" type="button">Empezar psicotécnicos</button></section>';
+  h+='<section class="card"><h2>🏛️ Constitución: estructura y articulado</h2>'+
+    '<p>Refuerzo: títulos, capítulos y en qué artículo está cada cosa. '+
+    bancoExtra().length+' preguntas.</p>'+
+    '<label>Número de preguntas</label><select id="extraNum">'+
+    '<option value="10">10</option><option value="20">20</option>'+
+    '<option value="30">30</option><option value="0">Todas ('+bancoExtra().length+')</option></select>'+
+    '<label>Corrección</label><select id="extraModo">'+
+    '<option value="inmediata">Pregunta a pregunta</option><option value="final">Al final</option></select>'+
+    '<button class="btn" id="extraBtn" type="button">Empezar refuerzo Constitución</button></section>';
   h+='<section class="card"><h2>Test por temas</h2>'+
     '<label>Corrección</label><select id="modoTema">'+
     '<option value="inmediata">Pregunta a pregunta</option><option value="final">Al final</option></select>'+
@@ -1610,6 +1625,11 @@ function bindTest(){
     var tipo=$("#psicoTipo").value,n=+$("#psicoNum").value;
     empezarQuiz({titulo:"Psicotécnicos"+(tipo?" · "+tipo:""),
       items:psicoProgresivo(tipo||null,n),modo:"inmediata"});
+  };
+  if(b=$("#extraBtn"))b.onclick=function(){
+    var n=+$("#extraNum").value,items=shuffle(bancoExtra());
+    empezarQuiz({titulo:"Constitución: estructura y articulado",
+      items:n?items.slice(0,n):items,modo:$("#extraModo").value});
   };
   Array.prototype.forEach.call(document.querySelectorAll("[data-tematest]"),function(x){
     x.onclick=function(){var n=+x.dataset.tematest;
